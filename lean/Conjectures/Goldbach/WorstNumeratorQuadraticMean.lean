@@ -1,6 +1,7 @@
 import Mathlib
 import Conjectures.Goldbach.AnalyticLargeSieve
 import Conjectures.Goldbach.MultiplicativeLargeSieve
+import Conjectures.Goldbach.UnconditionalMinorFiveSixths
 
 /-!
 For one chosen reduced fraction per prime denominator, the additive large sieve
@@ -871,8 +872,8 @@ noncomputable def gapWeight (N h : ℕ) : ℝ :=
 noncomputable def shortSum (N H q : ℕ) (χ : DirichletCharacter ℂ q) : ℂ :=
   charSum (fun h => (gapWeight N h : ℂ)) 1 H q χ
 
-private theorem gapWeight_norm (N h : ℕ) (hN : 2 ≤ N) :
-    ‖(gapWeight N h : ℂ)‖ ≤ (N : ℝ) * Real.log N ^ 2 := by
+private theorem gapWeight_span (N h : ℕ) (hN : 2 ≤ N) :
+    ‖(gapWeight N h : ℂ)‖ ≤ ((N-h : ℕ) : ℝ) * Real.log N ^ 2 := by
   let B := (primesBelow N).filter (fun r => r + h ∈ primesBelow N)
   have hlog (p : ℕ) (hp : p ∈ primesBelow N) : 0 ≤ Real.log p ∧ Real.log p ≤ Real.log N := by
     obtain ⟨hm, hprime⟩ := mem_filter.mp hp
@@ -884,10 +885,14 @@ private theorem gapWeight_norm (N h : ℕ) (hN : 2 ≤ N) :
     intro r hr
     exact mul_nonneg (hlog _ (mem_filter.mp hr).1).1 (hlog _ (mem_filter.mp hr).2).1
   rw [Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg h0]
-  have hcard : B.card ≤ N := by
+  have hcard : B.card ≤ N-h := by
     calc
-      _ ≤ (range N).card := card_le_card (fun r hr => (mem_filter.mp (mem_filter.mp hr).1).1)
-      _ = _ := card_range N
+      _ ≤ (range (N-h)).card := by
+        apply card_le_card
+        intro r hr
+        have ht : r+h < N := mem_range.mp (mem_filter.mp (mem_filter.mp hr).2).1
+        exact mem_range.mpr (by omega)
+      _ = _ := card_range _
   have hln : 0 ≤ Real.log (N : ℝ) := Real.log_nonneg (by exact_mod_cast (show 1 ≤ N by omega))
   calc
     _ ≤ ∑ _r ∈ B, Real.log N ^ 2 := by
@@ -898,6 +903,11 @@ private theorem gapWeight_norm (N h : ℕ) (hN : 2 ≤ N) :
       exact mul_le_mul (hlog _ h₁).2 (hlog _ h₂).2 (hlog _ h₂).1 hln
     _ = (B.card : ℝ) * Real.log N ^ 2 := by simp
     _ ≤ _ := mul_le_mul_of_nonneg_right (by exact_mod_cast hcard) (sq_nonneg _)
+
+private theorem gapWeight_norm (N h : ℕ) (hN : 2 ≤ N) :
+    ‖(gapWeight N h : ℂ)‖ ≤ (N : ℝ) * Real.log N ^ 2 :=
+  (gapWeight_span N h hN).trans (mul_le_mul_of_nonneg_right
+    (by exact_mod_cast Nat.sub_le N h) (sq_nonneg _))
 
 private theorem band_char_sieve (N H : ℕ) (hH : H ≤ N) (c : ℕ → ℂ) :
     (∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖charSum c 1 H q χ‖ ^ 2) ≤
@@ -1185,6 +1195,445 @@ theorem interval_model_dispersion (N M d : ℕ) :
     _ = (N.sqrt : ℝ) ^ 2 * (N : ℝ) ^ 2 := by ring
     _ ≤ (N : ℝ) * (N : ℝ) ^ 2 := mul_le_mul_of_nonneg_right hs (sq_nonneg _)
     _ = _ := by ring
+
+private theorem mangoldt_vaughan_bridge (N : ℕ) (t : ℝ) :
+    expSum (N+1) mangoldt t = OAI.Problem337.Vaughan.weightedSum
+      (Ioc 0 N) (fun k => OAI.Problem337.VaughanBilinear.phase (t * k))
+      ArithmeticFunction.vonMangoldt := by
+  unfold expSum mangoldt OAI.Problem337.Vaughan.weightedSum OAI.Problem337.VaughanBilinear.phase
+  rw [Nat.range_succ_eq_Icc_zero, ← add_sum_Ioc_eq_sum_Icc (Nat.zero_le N)]
+  simp only [ArithmeticFunction.map_zero, Complex.ofReal_zero, zero_mul, zero_add, Real.fourierChar_apply]
+  apply sum_congr rfl
+  intro k _
+  rw [mul_comm t (k : ℝ), ← mul_assoc]
+
+private theorem prime_point_error (N : ℕ) (hN : 2 ≤ N) (t : ℝ) :
+    ‖expSum N primeWeight t‖ ≤ ‖expSum (N+1) mangoldt t‖ + (2 * Real.sqrt N + 1) * Real.log N := by
+  let z := fun k : ℕ => Complex.exp (((2 * Real.pi * (k : ℝ) * t : ℝ) : ℂ) * Complex.I)
+  have hz (k : ℕ) : ‖z k‖ = 1 := by simp [z, Complex.norm_exp]
+  have hpow : ‖expSum N higherPowerWeight t‖ ≤ 2 * Real.sqrt N * Real.log N := by
+    apply (norm_sum_le _ _).trans
+    apply le_trans _ (higherPower_mass N hN)
+    apply sum_le_sum
+    intro k _
+    change ‖higherPowerWeight k * z k‖ ≤ _
+    rw [norm_mul, hz, mul_one]
+    by_cases hk : k.Prime
+    · simp [higherPowerWeight, hk]
+    · simp only [higherPowerWeight, hk, ite_false, mangoldt, Complex.norm_real, Real.norm_eq_abs,
+        abs_of_nonneg ArithmeticFunction.vonMangoldt_nonneg, le_refl]
+  have hlast : ‖mangoldt N * z N‖ ≤ Real.log N := by
+    rw [norm_mul, hz, mul_one, mangoldt, Complex.norm_real, Real.norm_eq_abs,
+      abs_of_nonneg ArithmeticFunction.vonMangoldt_nonneg]
+    exact ArithmeticFunction.vonMangoldt_le_log
+  have hsplit : expSum N primeWeight t + expSum N higherPowerWeight t + mangoldt N * z N =
+      expSum (N+1) mangoldt t := by
+    unfold expSum
+    rw [sum_range_succ, ← sum_add_distrib]
+    congr 1
+    apply sum_congr rfl
+    intro k _
+    by_cases hk : k.Prime <;> simp [primeWeight, higherPowerWeight, hk]
+  have hrepr : expSum N primeWeight t =
+      expSum (N+1) mangoldt t - mangoldt N * z N - expSum N higherPowerWeight t := by
+    rw [← hsplit]
+    abel
+  calc
+    _ ≤ ‖expSum (N+1) mangoldt t - mangoldt N * z N‖ + ‖expSum N higherPowerWeight t‖ := by
+      conv_lhs => rw [hrepr]
+      exact norm_sub_le _ _
+    _ ≤ (‖expSum (N+1) mangoldt t‖ + ‖mangoldt N * z N‖) + ‖expSum N higherPowerWeight t‖ := by
+      exact add_le_add (norm_sub_le _ _) le_rfl
+    _ ≤ _ := by linarith only [hpow, hlast]
+
+private theorem band_envelope {N q : ℕ} (hN : 2 ≤ N) (hq : q ∈ band N) :
+    OAI.Problem337.Vaughan.approximationEnvelope N q ≤ 4 * (N : ℝ) ^ (4 / 5 : ℝ) := by
+  have hp := (mem_filter.mp hq).2.1
+  have hx : (1 : ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  have hxpos := zero_lt_one.trans_le hx
+  have hqr : (0 : ℝ) < q := by exact_mod_cast hp.pos
+  have hu : (q : ℝ) ≤ Real.sqrt N :=
+    (show (q : ℝ) ≤ (N.sqrt : ℝ) by exact_mod_cast (mem_Icc.mp (mem_filter.mp hq).1).2).trans
+      Real.nat_sqrt_le_real_sqrt
+  have hn : (N : ℝ) ≤ 4 * (q : ℝ) ^ 2 := by exact_mod_cast (mem_filter.mp hq).2.2
+  have hroot : Real.sqrt N ≤ 2 * q :=
+    (Real.sqrt_le_iff).2 ⟨by positivity, by nlinarith only [hn]⟩
+  have hquarter : (N : ℝ) ^ (1 / 4 : ℝ) ≤ 2 * Real.sqrt q := by
+    apply (sq_le_sq₀ (by positivity) (by positivity)).mp
+    rw [← Real.rpow_mul_natCast hxpos.le, mul_pow, Real.sq_sqrt hqr.le]
+    norm_num
+    rw [← Real.sqrt_eq_rpow]
+    linarith
+  have hdiv : (N : ℝ) / Real.sqrt q ≤ 2 * (N : ℝ) ^ (3 / 4 : ℝ) := by
+    apply (div_le_iff₀ (Real.sqrt_pos.2 hqr)).2
+    have hprod : (N : ℝ) ^ (3 / 4 : ℝ) * (N : ℝ) ^ (1 / 4 : ℝ) = N := by
+      rw [← Real.rpow_add hxpos]
+      norm_num
+    calc
+      _ = _ := hprod.symm
+      _ ≤ (N : ℝ) ^ (3 / 4 : ℝ) * (2 * Real.sqrt q) :=
+        mul_le_mul_of_nonneg_left hquarter (by positivity)
+      _ = _ := by ring
+  have hmul : Real.sqrt ((N : ℝ) * q) ≤ (N : ℝ) ^ (3 / 4 : ℝ) := by
+    apply (Real.sqrt_le_iff).2 ⟨by positivity, ?_⟩
+    calc
+      _ ≤ (N : ℝ) * Real.sqrt N := mul_le_mul_of_nonneg_left hu hxpos.le
+      _ = _ := by
+        conv_lhs => lhs; rw [← Real.rpow_one (N : ℝ)]
+        rw [Real.sqrt_eq_rpow, ← Real.rpow_add hxpos, ← Real.rpow_mul_natCast hxpos.le]
+        norm_num
+  have hmono := Real.rpow_le_rpow_of_exponent_le hx (by norm_num : (3 / 4 : ℝ) ≤ 4 / 5)
+  unfold OAI.Problem337.Vaughan.approximationEnvelope
+  linarith only [hdiv, hmul, hmono]
+
+theorem band_prime_point_bound :
+    ∀ᶠ N : ℕ in Filter.atTop, ∀ q ∈ band N, ∀ u : (ZMod q)ˣ,
+      ‖primeAtUnit N q u‖ ≤ 65000 * Real.log N ^ 4 * (N : ℝ) ^ (4 / 5 : ℝ) := by
+  have hlogs : ∀ᶠ N : ℕ in Filter.atTop, 1 ≤ Real.log (N : ℝ) :=
+    (Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop).eventually (Filter.eventually_ge_atTop 1)
+  filter_upwards [OAI.Problem337.Vaughan.eventually_vonMangoldt_sum_log_bound,
+    hlogs, Filter.eventually_ge_atTop (2 : ℕ)] with N hv hlog hN
+  intro q hq u
+  have hp := (mem_filter.mp hq).2.1
+  have : NeZero q := ⟨hp.ne_zero⟩
+  let b := u.val.val
+  let t := (b : ℝ) / q
+  have hb : b.Coprime q := (ZMod.isUnit_iff_coprime b q).mp (by
+    dsimp only [b]
+    rw [ZMod.natCast_zmod_val]
+    exact u.isUnit)
+  have hqN : q ≤ N := (mem_Icc.mp (mem_filter.mp hq).1).2.trans (Nat.sqrt_le_self _)
+  have hθ : |t - ((b : ℤ) : ℝ) / q| ≤ 1 / (q : ℝ) ^ 2 := by simp [t]
+  have hm := hv t (b : ℤ) q hp.pos hb.isCoprime hθ hqN
+  rw [← mangoldt_vaughan_bridge N t] at hm
+  let P := (N : ℝ) ^ (4 / 5 : ℝ)
+  have hx : (1 : ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  have hP : 1 ≤ P := Real.one_le_rpow hx (by norm_num)
+  have hs : Real.sqrt N ≤ P := by
+    rw [Real.sqrt_eq_rpow]
+    exact Real.rpow_le_rpow_of_exponent_le hx (by norm_num)
+  have hL : Real.log (N : ℝ) ≤ Real.log N ^ 4 := by
+    simpa only [pow_one] using pow_le_pow_right₀ hlog (by decide : 1 ≤ 4)
+  have he := mul_le_mul_of_nonneg_left (band_envelope hN hq)
+    (show 0 ≤ 16200 * Real.log (N : ℝ) ^ 4 by positivity)
+  have he' : (2 * Real.sqrt N + 1) * Real.log N ≤ (3 * P) * Real.log N ^ 4 :=
+    mul_le_mul (by linarith) hL (by linarith) (by positivity)
+  change ‖expSum N primeWeight t‖ ≤ 65000 * Real.log N ^ 4 * P
+  have hprime := prime_point_error N hN t
+  change _ ≤ 16200 * Real.log N ^ 4 * (4 * P) at he
+  nlinarith only [hprime, hm, he, he', mul_nonneg (by positivity : 0 ≤ Real.log (N : ℝ) ^ 4) (zero_le_one.trans hP)]
+
+private theorem dispersion_le_sup (N : ℕ) (U : ℝ)
+    (hU : ∀ q ∈ band N, ∀ u : (ZMod q)ˣ, ‖primeAtUnit N q u‖ ≤ U) :
+    dispersion N ≤ U ^ 2 * ∑ q ∈ band N, denominatorEnergy N q primeWeight := by
+  rw [dispersion, mul_sum]
+  apply sum_le_sum
+  intro q hq
+  have hp := (mem_filter.mp hq).2.1
+  have : NeZero q := ⟨hp.ne_zero⟩
+  have hsum : (∑ u : (ZMod q)ˣ, ‖primeAtUnit N q u‖ ^ 2) = denominatorEnergy N q primeWeight :=
+    sum_units_val q (fun b => ‖expSum N primeWeight ((b : ℝ) / q)‖ ^ 2)
+  have h4 : (∑ u : (ZMod q)ˣ, ‖primeAtUnit N q u‖ ^ 4) ≤ U ^ 2 * denominatorEnergy N q primeWeight := by
+    rw [← hsum, mul_sum]
+    apply sum_le_sum
+    intro u _
+    calc
+      _ = ‖primeAtUnit N q u‖ ^ 2 * ‖primeAtUnit N q u‖ ^ 2 := by ring
+      _ ≤ _ := mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (norm_nonneg _) (hU q hq u) 2) (sq_nonneg _)
+  have hphi : (q.totient : ℝ) ≤ q := by exact_mod_cast Nat.totient_le q
+  apply le_of_mul_le_mul_left _ (show (0 : ℝ) < q by exact_mod_cast hp.pos)
+  exact (le_add_of_nonneg_left (sq_nonneg (denominatorEnergy N q primeWeight))).trans
+    ((fourth_moment_identity N q hp).le.trans
+      (mul_le_mul hphi h4 (sum_nonneg (fun u _ => by positivity)) (Nat.cast_nonneg q)))
+
+noncomputable def farDispersion (N H : ℕ) : ℝ :=
+  ∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖farDifferences N H q χ⁻¹‖ ^ 2
+
+private theorem far_le_dispersion (N H : ℕ) :
+    farDispersion N H ≤ 2 * dispersion N +
+      2 * ∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖2 * shortSum N H q χ⁻¹‖ ^ 2 := by
+  classical
+  unfold farDispersion dispersion
+  simp_rw [mul_sum]
+  rw [← sum_add_distrib]
+  apply sum_le_sum
+  intro q hq
+  rw [← sum_add_distrib]
+  apply sum_le_sum
+  intro χ hχ
+  have hinv : χ⁻¹.Even := by
+    change χ⁻¹ (-1) = 1
+    rw [MulChar.inv_apply_eq_inv', show χ (-1) = 1 from (mem_evenNonprincipal.mp hχ).1, inv_one]
+  have hs := split_prime_gaps N H q (mem_filter.mp hq).2.1 hinv
+  have he : farDifferences N H q χ⁻¹ = primeDifferences N q χ⁻¹ - 2 * shortSum N H q χ⁻¹ := by
+    rw [hs]
+    abel
+  rw [he]
+  apply (pow_le_pow_left₀ (norm_nonneg _) (norm_sub_le _ _) 2).trans
+  nlinarith only [sq_nonneg (‖primeDifferences N q χ⁻¹‖ - ‖2 * shortSum N H q χ⁻¹‖)]
+
+/-- A bound for the full long-gap sum with the actual prime weights. -/
+theorem far_dispersion_vaughan :
+    ∃ C : ℝ, 0 < C ∧ ∀ᶠ N : ℕ in Filter.atTop, ∀ H : ℕ,
+      (H : ℝ) ≤ (N : ℝ) ^ (1 / 3 : ℝ) →
+      farDispersion N H ≤ C * (N : ℝ) ^ (18 / 5 : ℝ) * Real.log N ^ 9 := by
+  let A := (Real.pi + 1) * (Real.log 4 + 4)
+  let B := 4 * (Real.pi + 1)
+  have hA : 0 < A := by dsimp [A]; positivity
+  have hB : 0 < B := by dsimp [B]; positivity
+  refine ⟨2 * 65000 ^ 2 * A + 2 * B, by positivity, ?_⟩
+  have hlogs : ∀ᶠ N : ℕ in Filter.atTop, 1 ≤ Real.log (N : ℝ) :=
+    (Real.tendsto_log_atTop.comp tendsto_natCast_atTop_atTop).eventually (Filter.eventually_ge_atTop 1)
+  filter_upwards [band_prime_point_bound, hlogs, Filter.eventually_ge_atTop (2 : ℕ)] with N hp hl hN
+  intro H hH
+  let U := 65000 * Real.log N ^ 4 * (N : ℝ) ^ (4 / 5 : ℝ)
+  have hx : (1 : ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  have hxpos := zero_lt_one.trans_le hx
+  have hcombine : ((N : ℝ) ^ (4 / 5 : ℝ)) ^ 2 * (N : ℝ) ^ 2 = (N : ℝ) ^ (18 / 5 : ℝ) := by
+    rw [← Real.rpow_mul_natCast hxpos.le, ← Real.rpow_two (N : ℝ), ← Real.rpow_add hxpos]
+    norm_num
+  have hd : dispersion N ≤ 65000 ^ 2 * A * (N : ℝ) ^ (18 / 5 : ℝ) * Real.log N ^ 9 := by
+    calc
+      _ ≤ U ^ 2 * ∑ q ∈ band N, denominatorEnergy N q primeWeight := dispersion_le_sup N U hp
+      _ ≤ U ^ 2 * (A * (N : ℝ) ^ 2 * Real.log N) :=
+        mul_le_mul_of_nonneg_left (prime_total N hN) (sq_nonneg _)
+      _ = _ := by dsimp only [U]; rw [← hcombine]; ring
+  have hmono : (N : ℝ) ^ (10 / 3 : ℝ) ≤ (N : ℝ) ^ (18 / 5 : ℝ) :=
+    Real.rpow_le_rpow_of_exponent_le hx (by norm_num)
+  have hlogmono : Real.log (N : ℝ) ^ 4 ≤ Real.log N ^ 9 :=
+    pow_le_pow_right₀ hl (by decide : 4 ≤ 9)
+  have hsmall := (short_gap_dispersion N H hN hH).trans
+    (mul_le_mul (mul_le_mul_of_nonneg_left hmono hB.le) hlogmono (by positivity) (by positivity))
+  linarith only [far_le_dispersion N H, hd, hsmall]
+
+private noncomputable def tailWeight (N H h : ℕ) : ℝ :=
+  if H < h then gapWeight N h else 0
+
+private theorem far_eq_charSum (N H q : ℕ) (hH : H ≤ N) (hq : q.Prime)
+    {χ : DirichletCharacter ℂ q} (he : χ.Even) :
+    farDifferences N H q χ = 2 * charSum (fun h => (tailWeight N H h : ℂ)) 1 N q χ := by
+  classical
+  have hz : farDifferences N N q χ = 0 := by
+    unfold farDifferences
+    apply sum_eq_zero
+    intro r hr
+    apply sum_eq_zero
+    intro p hp
+    have hrN : r < N := mem_range.mp (mem_filter.mp hr).1
+    have hpN : p < N := mem_range.mp (mem_filter.mp hp).1
+    exact ite_eq_right (by omega)
+  have hfull := split_prime_gaps N N q hq he
+  rw [hz, add_zero] at hfull
+  have hboth := split_prime_gaps N H q hq he
+  rw [hfull] at hboth
+  let F := fun h : ℕ => (gapWeight N h : ℂ) * χ (h : ZMod q)
+  have hset : (Ico 1 (1+N)).filter (fun h => h ≤ H) = Ico 1 (1+H) := by
+    ext h
+    simp only [mem_filter, mem_Ico]
+    omega
+  have hpre : (∑ h ∈ Ico 1 (1+N), if h ≤ H then F h else 0) = shortSum N H q χ := by
+    rw [← sum_filter, hset]
+    rfl
+  have hpart : shortSum N N q χ =
+      shortSum N H q χ + charSum (fun h => (tailWeight N H h : ℂ)) 1 N q χ := by
+    rw [← hpre, charSum, ← sum_add_distrib]
+    unfold shortSum charSum
+    apply sum_congr rfl
+    intro h _
+    by_cases hh : h ≤ H <;> simp [F, tailWeight, hh, show (H < h) ↔ ¬ h ≤ H by omega]
+  rw [hpart, mul_add] at hboth
+  exact (add_left_cancel hboth).symm
+
+private theorem real_char_norm_inv (c : ℕ → ℝ) (N q : ℕ) (χ : DirichletCharacter ℂ q) :
+    ‖charSum (fun h => (c h : ℂ)) 1 N q χ⁻¹‖ = ‖charSum (fun h => (c h : ℂ)) 1 N q χ‖ := by
+  have he : star (charSum (fun h => (c h : ℂ)) 1 N q χ) = charSum (fun h => (c h : ℂ)) 1 N q χ⁻¹ := by
+    unfold charSum
+    rw [star_sum]
+    apply sum_congr rfl
+    intro h _
+    rw [star_mul, MulChar.star_apply', Complex.star_def, Complex.conj_ofReal, mul_comm]
+  rw [← he, norm_star]
+
+private theorem gap_tail_square_mass (N H : ℕ) (hN : 2 ≤ N) :
+    (∑ h ∈ Ico 1 (1+N), ‖(tailWeight N H h : ℂ)‖ ^ 2) ≤
+      ((N-H : ℕ) : ℝ) ^ 3 * Real.log N ^ 4 := by
+  have hset : (Ico 1 (1+N)).filter (fun h => H < h) = Ico (1+H) (1+N) := by
+    ext h
+    simp only [mem_filter, mem_Ico]
+    omega
+  calc
+    _ = ∑ h ∈ (Ico 1 (1+N)).filter (fun h => H < h), ‖(gapWeight N h : ℂ)‖ ^ 2 := by
+      rw [sum_filter]
+      apply sum_congr rfl
+      intro h _
+      by_cases hh : H < h <;> simp [tailWeight, hh]
+    _ ≤ ∑ _h ∈ Ico (1+H) (1+N), (((N-H : ℕ) : ℝ) * Real.log N ^ 2) ^ 2 := by
+      rw [hset]
+      apply sum_le_sum
+      intro h hh
+      have hl := (mem_Ico.mp hh).1
+      apply pow_le_pow_left₀ (norm_nonneg _) _ 2
+      exact (gapWeight_span N h hN).trans (mul_le_mul_of_nonneg_right
+        (by exact_mod_cast (show N-h ≤ N-H by omega)) (sq_nonneg _))
+    _ = _ := by
+      rw [sum_const, nsmul_eq_mul, Nat.card_Ico, Nat.add_sub_add_left]
+      ring
+
+theorem terminal_gap_bound (N H : ℕ) (hN : 2 ≤ N) (hH : H ≤ N) :
+    farDispersion N H ≤ (4 * (Real.pi + 1)) * N * ((N-H : ℕ) : ℝ) ^ 3 * Real.log N ^ 4 := by
+  classical
+  let c := fun h : ℕ => (tailWeight N H h : ℂ)
+  have heq : farDispersion N H = 4 * ∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖charSum c 1 N q χ‖ ^ 2 := by
+    unfold farDispersion
+    simp_rw [mul_sum]
+    apply sum_congr rfl
+    intro q hq
+    apply sum_congr rfl
+    intro χ hχ
+    have he : χ⁻¹.Even := by
+      change χ⁻¹ (-1) = 1
+      rw [MulChar.inv_apply_eq_inv', show χ (-1) = 1 from (mem_evenNonprincipal.mp hχ).1, inv_one]
+    rw [far_eq_charSum N H q hH (mem_filter.mp hq).2.1 he, norm_mul, real_char_norm_inv]
+    dsimp only [c]
+    norm_num
+    ring
+  rw [heq]
+  have hs := (band_char_sieve N N le_rfl c).trans
+    (mul_le_mul_of_nonneg_left (gap_tail_square_mass N H hN) (by positivity))
+  linarith only [hs]
+
+/-- The target exponent for every pair within N^(7/9) of the largest possible gap. -/
+theorem terminal_gap_target (N H : ℕ) (hN : 2 ≤ N) (hH : H ≤ N)
+    (hL : ((N-H : ℕ) : ℝ) ≤ (N : ℝ) ^ (7 / 9 : ℝ)) :
+    farDispersion N H ≤ (4 * (Real.pi + 1)) * (N : ℝ) ^ (10 / 3 : ℝ) * Real.log N ^ 4 := by
+  have hx : (0 : ℝ) < N := by exact_mod_cast (show 0 < N by omega)
+  have hscale : (N : ℝ) * ((N : ℝ) ^ (7 / 9 : ℝ)) ^ 3 = (N : ℝ) ^ (10 / 3 : ℝ) := by
+    conv_lhs => lhs; rw [← Real.rpow_one (N : ℝ)]
+    rw [← Real.rpow_mul_natCast hx.le, ← Real.rpow_add hx]
+    norm_num
+  calc
+    _ ≤ _ := terminal_gap_bound N H hN hH
+    _ ≤ (4 * (Real.pi + 1)) * N * ((N : ℝ) ^ (7 / 9 : ℝ)) ^ 3 * Real.log N ^ 4 := by gcongr
+    _ = _ := by rw [← hscale]; ring
+
+/-- Logarithmic mass of the two signed long differences in a residue class. -/
+noncomputable def longClassMass (N H q : ℕ) (x : ZMod q) : ℝ := by
+  classical
+  exact ∑ h ∈ Ico 1 (1+N),
+    ((if (h : ZMod q) = x then tailWeight N H h else 0) +
+     (if -(h : ZMod q) = x then tailWeight N H h else 0))
+
+noncomputable def longClassMean (N H q : ℕ) : ℝ :=
+  (∑ u : (ZMod q)ˣ, longClassMass N H q u) / q.totient
+
+noncomputable def longClassVariance (N H q : ℕ) : ℝ :=
+  ∑ u : (ZMod q)ˣ, (longClassMass N H q u - longClassMean N H q) ^ 2
+
+private theorem mass_transform (N H q : ℕ) [NeZero q] (χ : DirichletCharacter ℂ q) :
+    unitCharSum (fun u => (longClassMass N H q u : ℂ)) χ =
+      ∑ h ∈ Ico 1 (1+N), (tailWeight N H h : ℂ) * (χ (h : ZMod q) + χ (-(h : ZMod q))) := by
+  classical
+  have hm (x : ZMod q) : (longClassMass N H q x : ℂ) = ∑ h ∈ Ico 1 (1+N),
+      ((if (h : ZMod q) = x then (tailWeight N H h : ℂ) else 0) +
+       (if -(h : ZMod q) = x then (tailWeight N H h : ℂ) else 0)) := by
+    unfold longClassMass
+    push_cast
+    rfl
+  calc
+    _ = ∑ x : ZMod q, χ x * (longClassMass N H q x : ℂ) := by
+      rw [← sum_units_eq_sum_residues χ (fun x => (longClassMass N H q x : ℂ))]
+      exact sum_congr rfl (fun u _ => mul_comm _ _)
+    _ = _ := by
+      simp_rw [hm, mul_sum]
+      rw [sum_comm]
+      apply sum_congr rfl
+      intro h _
+      simp [mul_add, mul_ite, sum_add_distrib, mul_comm]
+
+private theorem centered_transform (N H q : ℕ) [NeZero q] {χ : DirichletCharacter ℂ q}
+    (hn : χ ≠ 1) :
+    unitCharSum (fun u => ((longClassMass N H q u - longClassMean N H q : ℝ) : ℂ)) χ =
+    unitCharSum (fun u => (longClassMass N H q u : ℂ)) χ := by
+  have hsum : (∑ u : (ZMod q)ˣ, χ (u : ZMod q)) = 0 := by
+    simpa using (sum_units_eq_sum_residues χ (fun _ => 1)).trans
+      (by simpa using (MulChar.sum_eq_zero_of_ne_one hn))
+  unfold unitCharSum
+  simp_rw [Complex.ofReal_sub, sub_mul, sum_sub_distrib, ← mul_sum, hsum, mul_zero, sub_zero]
+
+private theorem centered_principal (N H q : ℕ) [NeZero q] :
+    unitCharSum (fun u => ((longClassMass N H q u - longClassMean N H q : ℝ) : ℂ))
+      (1 : DirichletCharacter ℂ q) = 0 := by
+  have ht : (q.totient : ℝ) ≠ 0 := by exact_mod_cast (Nat.totient_pos.2 (NeZero.pos q)).ne'
+  have hr : (∑ u : (ZMod q)ˣ, longClassMass N H q u - longClassMean N H q) = 0 := by
+    rw [sum_sub_distrib, sum_const, card_univ, ZMod.card_units_eq_totient, nsmul_eq_mul,
+      longClassMean, mul_div_cancel₀ _ ht, sub_self]
+  unfold unitCharSum
+  calc
+    _ = ∑ u : (ZMod q)ˣ, ((longClassMass N H q u - longClassMean N H q : ℝ) : ℂ) := by
+      apply sum_congr rfl
+      intro u _
+      rw [MulChar.one_apply u.isUnit, mul_one]
+    _ = _ := by exact_mod_cast hr
+
+/-- Exact variance of the long prime-pair counts on the nonzero residue classes. -/
+theorem far_class_identity (N H q : ℕ) (hH : H ≤ N) (hq : q.Prime) :
+    (∑ χ ∈ evenNonprincipal q, ‖farDifferences N H q χ⁻¹‖ ^ 2) =
+      (q.totient : ℝ) * longClassVariance N H q := by
+  classical
+  have : NeZero q := ⟨hq.ne_zero⟩
+  let f := fun u : (ZMod q)ˣ => ((longClassMass N H q u - longClassMean N H q : ℝ) : ℂ)
+  have hnon (χ : DirichletCharacter ℂ q) (hn : χ ≠ 1) :
+      unitCharSum f χ = ∑ h ∈ Ico 1 (1+N), (tailWeight N H h : ℂ) *
+        (χ (h : ZMod q) + χ (-(h : ZMod q))) :=
+    (centered_transform N H q hn).trans (mass_transform N H q χ)
+  have htotal := charParseval_normSq (n := q) f
+  have hvanish (χ : DirichletCharacter ℂ q) (ho : χ.Odd) : ‖unitCharSum f χ‖ ^ 2 = 0 := by
+    have hn : χ ≠ 1 := by
+      rintro rfl
+      exact DirichletCharacter.not_even_and_odd (1 : DirichletCharacter ℂ q) ⟨DirichletCharacter.even_one, ho⟩
+    rw [hnon χ hn]
+    simp [ho.eval_neg]
+  rw [split_sum q (fun χ => ‖unitCharSum f χ‖ ^ 2) hvanish,
+    show unitCharSum f 1 = 0 from centered_principal N H q] at htotal
+  simp only [norm_zero, zero_pow (by decide : 2 ≠ 0), zero_add] at htotal
+  calc
+    _ = ∑ χ ∈ evenNonprincipal q, ‖unitCharSum f χ‖ ^ 2 := by
+      apply sum_congr rfl
+      intro χ hχ
+      obtain ⟨he, hn⟩ := mem_evenNonprincipal.mp hχ
+      have hi : χ⁻¹.Even := by
+        change χ⁻¹ (-1) = 1
+        rw [MulChar.inv_apply_eq_inv', show χ (-1) = 1 from he, inv_one]
+      have heq : unitCharSum f χ = 2 * charSum (fun h => (tailWeight N H h : ℂ)) 1 N q χ := by
+        rw [hnon χ hn, charSum, mul_sum]
+        apply sum_congr rfl
+        intro h _
+        rw [he.eval_neg]
+        ring
+      rw [heq, far_eq_charSum N H q hH hq hi, norm_mul, norm_mul, real_char_norm_inv]
+    _ = _ := htotal.trans (by
+      congr 1
+      apply sum_congr rfl
+      intro u _
+      dsimp only [f]
+      rw [Complex.norm_real, Real.norm_eq_abs, sq_abs])
+
+theorem far_variance_comparison (N H : ℕ) (hH : H ≤ N) :
+    (Real.sqrt N / 4) * (∑ q ∈ band N, longClassVariance N H q) ≤ farDispersion N H ∧
+    farDispersion N H ≤ Real.sqrt N * ∑ q ∈ band N, longClassVariance N H q := by
+  have heq : farDispersion N H = ∑ q ∈ band N, (q.totient : ℝ) * longClassVariance N H q :=
+    sum_congr rfl (fun q hq => far_class_identity N H q hH (mem_filter.mp hq).2.1)
+  have hv (q : ℕ) : 0 ≤ longClassVariance N H q := sum_nonneg (fun _ _ => sq_nonneg _)
+  rw [heq, mul_sum, mul_sum]
+  constructor
+  · apply sum_le_sum
+    intro q hq
+    exact mul_le_mul_of_nonneg_right (by linarith only [band_totient hq]) (hv q)
+  · apply sum_le_sum
+    intro q hq
+    apply mul_le_mul_of_nonneg_right _ (hv q)
+    apply le_trans _ (Real.nat_sqrt_le_real_sqrt (a := N))
+    exact_mod_cast (Nat.totient_le q).trans (mem_Icc.mp (mem_filter.mp hq).1).2
 
 end PrimeDifferences
 
