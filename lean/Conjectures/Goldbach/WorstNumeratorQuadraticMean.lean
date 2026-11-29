@@ -1538,7 +1538,9 @@ private theorem mass_transform (N H q : ℕ) [NeZero q] (χ : DirichletCharacter
        (if -(h : ZMod q) = x then (tailWeight N H h : ℂ) else 0)) := by
     unfold longClassMass
     push_cast
-    rfl
+    apply sum_congr rfl
+    intro h _
+    split_ifs <;> simp
   calc
     _ = ∑ x : ZMod q, χ x * (longClassMass N H q x : ℂ) := by
       rw [← sum_units_eq_sum_residues χ (fun x => (longClassMass N H q x : ℂ))]
@@ -1548,7 +1550,9 @@ private theorem mass_transform (N H q : ℕ) [NeZero q] (χ : DirichletCharacter
       rw [sum_comm]
       apply sum_congr rfl
       intro h _
-      simp [mul_add, mul_ite, sum_add_distrib, mul_comm]
+      simp only [mul_add, mul_ite, mul_zero, sum_add_distrib, Finset.sum_ite_eq, mem_univ,
+        ite_true]
+      ring
 
 private theorem centered_transform (N H q : ℕ) [NeZero q] {χ : DirichletCharacter ℂ q}
     (hn : χ ≠ 1) :
@@ -1564,7 +1568,7 @@ private theorem centered_principal (N H q : ℕ) [NeZero q] :
     unitCharSum (fun u => ((longClassMass N H q u - longClassMean N H q : ℝ) : ℂ))
       (1 : DirichletCharacter ℂ q) = 0 := by
   have ht : (q.totient : ℝ) ≠ 0 := by exact_mod_cast (Nat.totient_pos.2 (NeZero.pos q)).ne'
-  have hr : (∑ u : (ZMod q)ˣ, longClassMass N H q u - longClassMean N H q) = 0 := by
+  have hr : (∑ u : (ZMod q)ˣ, (longClassMass N H q u - longClassMean N H q)) = 0 := by
     rw [sum_sub_distrib, sum_const, card_univ, ZMod.card_units_eq_totient, nsmul_eq_mul,
       longClassMean, mul_div_cancel₀ _ ht, sub_self]
   unfold unitCharSum
