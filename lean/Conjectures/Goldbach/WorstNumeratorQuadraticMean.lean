@@ -1,11 +1,15 @@
 import Mathlib
 import Conjectures.Goldbach.AnalyticLargeSieve
+import Conjectures.Goldbach.MultiplicativeLargeSieve
 
 /-!
 For one chosen reduced fraction per prime denominator, the additive large sieve
 gives the desired estimate for η greater than 1/12. For the remaining exponents
 we bound the contribution of higher prime powers and count the numerators
 at which a large share of a modulus's Fourier energy can concentrate.
+For prime weights a character expansion identifies the remaining dispersion
+with a centered fourth moment. The finite character orthogonality and Gauss
+sum formulas used here are from the community multiplicative large sieve.
 -/
 
 namespace GoldbachWorstNumerator
@@ -300,5 +304,888 @@ theorem primes_suffice
     _ ≤ (N : ℝ) ^ δ * (N : ℝ) ^ (23 / 12 + δ) :=
       mul_le_mul_of_nonneg_right (h₃ N (by omega)) (Real.rpow_nonneg hxpos.le _)
     _ = _ := by rw [← Real.rpow_add hxpos]; congr 1; dsimp [δ]; ring
+
+/-- A bounded change of the prime weights on any set of at most N^(11/12)
+indices contributes at most the target power times two logarithms. -/
+theorem sparse_prime_terms (N : ℕ) (hN : 2 ≤ N) (a : ℕ → ℕ) (ha : reduced a)
+    (T : Finset ℕ) (w : ℕ → ℂ) (hw : ∀ m ∈ T, ‖w m‖ ≤ 1)
+    (hT : (T.card : ℝ) ≤ (N : ℝ) ^ (11 / 12 : ℝ)) :
+    energy N a (fun m => if m ∈ T then w m * primeWeight m else 0) ≤
+      (Real.pi + 1) * (N : ℝ) ^ (23 / 12 : ℝ) * Real.log N ^ 2 := by
+  have hx : (0 : ℝ) < N := by exact_mod_cast (show 0 < N by omega)
+  have hlog := Real.log_nonneg (show (1 : ℝ) ≤ N by exact_mod_cast (show 1 ≤ N by omega))
+  let B := (range N).filter (fun m => m ∈ T)
+  have hcard : (B.card : ℝ) ≤ (T.card : ℝ) := by
+    exact_mod_cast card_le_card (show B ⊆ T from fun _ hm => (mem_filter.mp hm).2)
+  have hweights : (∑ m ∈ range N, ‖if m ∈ T then w m * primeWeight m else 0‖ ^ 2) ≤
+      (N : ℝ) ^ (11 / 12 : ℝ) * Real.log N ^ 2 := by
+    calc
+      _ = ∑ m ∈ B, ‖w m * primeWeight m‖ ^ 2 := by
+        dsimp only [B]
+        rw [sum_filter]
+        apply sum_congr rfl
+        intro m _
+        by_cases ht : m ∈ T <;> simp [ht]
+      _ ≤ ∑ _m ∈ B, Real.log N ^ 2 := by
+        apply sum_le_sum
+        intro m hm
+        obtain ⟨hr, ht⟩ := mem_filter.mp hm
+        apply pow_le_pow_left₀ (norm_nonneg _) _ 2
+        rw [norm_mul]
+        apply (mul_le_of_le_one_left (norm_nonneg _) (hw m ht)).trans
+        by_cases hp : m.Prime
+        · rw [primeWeight, ite_eq_left hp, mangoldt, Complex.norm_real, Real.norm_eq_abs,
+            abs_of_nonneg ArithmeticFunction.vonMangoldt_nonneg]
+          exact weight_le_log hr
+        · simpa [primeWeight, hp] using hlog
+      _ = (B.card : ℝ) * Real.log N ^ 2 := by simp
+      _ ≤ _ := mul_le_mul_of_nonneg_right (hcard.trans hT) (sq_nonneg _)
+  calc
+    _ ≤ _ := selected_large_sieve N a ha _
+    _ ≤ ((Real.pi + 1) * N) * ((N : ℝ) ^ (11 / 12 : ℝ) * Real.log N ^ 2) :=
+      mul_le_mul_of_nonneg_left hweights (by positivity)
+    _ = (Real.pi + 1) * ((N : ℝ) ^ (1 : ℝ) * (N : ℝ) ^ (11 / 12 : ℝ)) * Real.log N ^ 2 := by
+      rw [Real.rpow_one]
+      ring
+    _ = _ := by rw [← Real.rpow_add hx]; norm_num
+
+namespace PrimeDifferences
+
+open Conjectures.Goldbach.MultiplicativeLargeSieve_aux
+open scoped ComplexConjugate
+
+noncomputable local instance (q : ℕ) : Fintype (ZMod q)ˣ := unitFintype q
+
+noncomputable def primeAtUnit (N q : ℕ) (u : (ZMod q)ˣ) : ℂ :=
+  expSum N primeWeight ((u.val.val : ℝ) / q)
+
+/-- Multiplicative Fourier coefficient of the square of the prime exponential sum. -/
+noncomputable def coefficient (N q : ℕ) (χ : DirichletCharacter ℂ q) : ℂ :=
+  unitCharSum (fun u => ((‖primeAtUnit N q u‖ ^ 2 : ℝ) : ℂ)) χ
+
+/-- Contribution of a set of characters at a specified numerator. -/
+noncomputable def contribution (N q b : ℕ) (E : Finset (DirichletCharacter ℂ q)) : ℂ :=
+  (∑ χ ∈ E, coefficient N q χ * star (χ (b : ZMod q))) / (q.totient : ℂ)
+
+theorem contribution_univ (N q b : ℕ) (hb : b < q) (hc : b.Coprime q) :
+    contribution N q b univ = ((‖expSum N primeWeight ((b : ℝ) / q)‖ ^ 2 : ℝ) : ℂ) := by
+  classical
+  have : NeZero q := ⟨by omega⟩
+  let u := ZMod.unitOfCoprime b hc
+  let W (v : (ZMod q)ˣ) : ℂ := ((‖primeAtUnit N q v‖ ^ 2 : ℝ) : ℂ)
+  have hu : (u : ZMod q) = (b : ZMod q) := ZMod.coe_unitOfCoprime _ _
+  have huv : u.val.val = b := by rw [hu, ZMod.val_natCast, Nat.mod_eq_of_lt hb]
+  have hphi : (q.totient : ℂ) ≠ 0 := by exact_mod_cast (Nat.totient_pos.2 (NeZero.pos q)).ne'
+  have hsum : (∑ χ : DirichletCharacter ℂ q, coefficient N q χ * star (χ (b : ZMod q))) =
+      W u * (q.totient : ℂ) := by
+    change (∑ χ : DirichletCharacter ℂ q,
+      (∑ v : (ZMod q)ˣ, W v * χ (v : ZMod q)) * star (χ (b : ZMod q))) = _
+    simp_rw [Finset.sum_mul]
+    rw [Finset.sum_comm, ← hu]
+    have hinner (v : (ZMod q)ˣ) :
+        (∑ χ : DirichletCharacter ℂ q, W v * χ (v : ZMod q) * star (χ (u : ZMod q))) =
+          W v * (if u = v then (q.totient : ℂ) else 0) := by
+      rw [← charOrthUnits u v, Finset.mul_sum]
+      apply sum_congr rfl
+      intro χ _
+      ring
+    simp_rw [hinner]
+    simp [mul_ite]
+  unfold contribution
+  rw [hsum, mul_div_cancel_right₀ _ hphi]
+  dsimp only [W, primeAtUnit]
+  rw [huv]
+
+theorem coefficient_le (N q : ℕ) [NeZero q] (χ : DirichletCharacter ℂ q) :
+    ‖coefficient N q χ‖ ≤ denominatorEnergy N q primeWeight := by
+  calc
+    _ ≤ ∑ u : (ZMod q)ˣ, ‖((‖primeAtUnit N q u‖ ^ 2 : ℝ) : ℂ) * χ (u : ZMod q)‖ :=
+      norm_sum_le _ _
+    _ = ∑ u : (ZMod q)ˣ, ‖primeAtUnit N q u‖ ^ 2 := by
+      apply sum_congr rfl
+      intro u _
+      rw [norm_mul, χ.unit_norm_eq_one u, mul_one, Complex.norm_real, Real.norm_eq_abs,
+        abs_of_nonneg (sq_nonneg ‖primeAtUnit N q u‖)]
+    _ = _ := sum_units_val q (fun b => ‖expSum N primeWeight ((b : ℝ) / q)‖ ^ 2)
+
+theorem contribution_le (N q b : ℕ) [NeZero q] (E : Finset (DirichletCharacter ℂ q)) :
+    ‖contribution N q b E‖ ≤
+      ((E.card : ℝ) / q.totient) * denominatorEnergy N q primeWeight := by
+  have hsum : ‖∑ χ ∈ E, coefficient N q χ * star (χ (b : ZMod q))‖ ≤
+      (E.card : ℝ) * denominatorEnergy N q primeWeight := by
+    calc
+      _ ≤ ∑ χ ∈ E, ‖coefficient N q χ * star (χ (b : ZMod q))‖ := norm_sum_le _ _
+      _ ≤ ∑ _χ ∈ E, denominatorEnergy N q primeWeight := by
+        apply sum_le_sum
+        intro χ _
+        rw [norm_mul, norm_star]
+        exact (mul_le_of_le_one_right (norm_nonneg _) (χ.norm_le_one _)).trans
+          (coefficient_le N q χ)
+      _ = _ := by simp
+  rw [contribution, norm_div, Complex.norm_natCast]
+  calc
+    _ ≤ ((E.card : ℝ) * denominatorEnergy N q primeWeight) / q.totient :=
+      div_le_div_of_nonneg_right hsum (Nat.cast_nonneg _)
+    _ = _ := by ring
+
+private theorem band_totient {N q : ℕ} (hq : q ∈ band N) :
+    Real.sqrt N ≤ 4 * (q.totient : ℝ) := by
+  obtain ⟨hi, hp, hsize⟩ := mem_filter.mp hq
+  have ht : (q.totient : ℝ) = (q : ℝ) - 1 := by
+    rw [Nat.totient_prime hp, Nat.cast_sub hp.one_le, Nat.cast_one]
+  have hn : (N : ℝ) ≤ 4 * (q : ℝ) ^ 2 := by exact_mod_cast hsize
+  have hqR : (2 : ℝ) ≤ q := by exact_mod_cast hp.two_le
+  have hsqrt : Real.sqrt N ≤ 2 * (q : ℝ) := by
+    nlinarith [Real.sq_sqrt (Nat.cast_nonneg N), Real.sqrt_nonneg (N : ℝ)]
+  linarith
+
+private theorem prime_total (N : ℕ) (hN : 2 ≤ N) :
+    (∑ q ∈ band N, denominatorEnergy N q primeWeight) ≤
+      (Real.pi + 1) * (Real.log 4 + 4) * (N : ℝ) ^ 2 * Real.log N := by
+  have hw : (∑ m ∈ range N, ‖primeWeight m‖ ^ 2) ≤ ∑ m ∈ range N, ‖mangoldt m‖ ^ 2 := by
+    apply sum_le_sum
+    intro m _
+    by_cases h : m.Prime <;> simp [primeWeight, h]
+  calc
+    _ ≤ ∑ q ∈ Icc 1 N.sqrt, denominatorEnergy N q primeWeight :=
+      sum_le_sum_of_subset_of_nonneg (band_subset N) (fun q _ _ => denominatorEnergy_nonneg ..)
+    _ ≤ _ := full_large_sieve N primeWeight
+    _ ≤ ((Real.pi + 1) * N) * ((Real.log 4 + 4) * N * Real.log N) :=
+      mul_le_mul_of_nonneg_left (hw.trans (mangoldt_weights N hN)) (by positivity)
+    _ = _ := by ring
+
+/-- Any choice of at most N^(5/12) characters per denominator costs the target
+power times a single logarithm, uniformly in the choice of the numerator. -/
+theorem sparse_contributions (N : ℕ) (hN : 2 ≤ N) (a : ℕ → ℕ)
+    (E : (q : ℕ) → Finset (DirichletCharacter ℂ q))
+    (hE : ∀ q ∈ band N, ((E q).card : ℝ) ≤ (N : ℝ) ^ (5 / 12 : ℝ)) :
+    (∑ q ∈ band N, ‖contribution N q (a q) (E q)‖) ≤
+      (4 * (Real.pi + 1) * (Real.log 4 + 4)) * (N : ℝ) ^ (23 / 12 : ℝ) * Real.log N := by
+  have hx : (0 : ℝ) < N := by exact_mod_cast (show 0 < N by omega)
+  let s := (N : ℝ) ^ (-(1 / 12 : ℝ))
+  have hs : 0 ≤ s := Real.rpow_nonneg hx.le _
+  have hK : (N : ℝ) ^ (5 / 12 : ℝ) = s * Real.sqrt N := by
+    dsimp [s]
+    rw [Real.sqrt_eq_rpow, ← Real.rpow_add hx]
+    norm_num
+  have hscale : s * (N : ℝ) ^ 2 = (N : ℝ) ^ (23 / 12 : ℝ) := by
+    dsimp [s]
+    rw [← Real.rpow_two (N : ℝ), ← Real.rpow_add hx]
+    norm_num
+  calc
+    _ ≤ ∑ q ∈ band N, (4 * s) * denominatorEnergy N q primeWeight := by
+      apply sum_le_sum
+      intro q hq
+      have hp : q.Prime := (mem_filter.mp hq).2.1
+      have : NeZero q := ⟨hp.ne_zero⟩
+      have ht : (0 : ℝ) < q.totient := by exact_mod_cast Nat.totient_pos.2 hp.pos
+      apply (contribution_le N q (a q) (E q)).trans
+      apply mul_le_mul_of_nonneg_right _ (denominatorEnergy_nonneg ..)
+      apply (div_le_iff₀ ht).2
+      calc
+        _ ≤ (N : ℝ) ^ (5 / 12 : ℝ) := hE q hq
+        _ = s * Real.sqrt N := hK
+        _ ≤ s * (4 * (q.totient : ℝ)) := mul_le_mul_of_nonneg_left (band_totient hq) hs
+        _ = _ := by ring
+    _ = (4 * s) * ∑ q ∈ band N, denominatorEnergy N q primeWeight := (mul_sum ..).symm
+    _ ≤ (4 * s) * ((Real.pi + 1) * (Real.log 4 + 4) * (N : ℝ) ^ 2 * Real.log N) :=
+      mul_le_mul_of_nonneg_left (prime_total N hN) (by positivity)
+    _ = (4 * (Real.pi + 1) * (Real.log 4 + 4)) * (s * (N : ℝ) ^ 2) * Real.log N := by ring
+    _ = _ := by rw [hscale]
+
+def primesBelow (N : ℕ) : Finset ℕ := (range N).filter Nat.Prime
+
+/-- Character sum of ordered prime differences, with both logarithmic weights. -/
+noncomputable def primeDifferences (N q : ℕ) (χ : DirichletCharacter ℂ q) : ℂ :=
+  ∑ r ∈ primesBelow N, ∑ p ∈ primesBelow N,
+    (Real.log r : ℂ) * (Real.log p : ℂ) * χ ((p : ZMod q) - (r : ZMod q))
+
+private theorem atUnit_phase (N q : ℕ) [NeZero q] (u : (ZMod q)ˣ) :
+    primeAtUnit N q u = ∑ p ∈ primesBelow N, (Real.log p : ℂ) *
+      ZMod.stdAddChar ((p : ZMod q) * (u : ZMod q)) := by
+  rw [primeAtUnit, expSum, primesBelow, sum_filter]
+  apply sum_congr rfl
+  intro p _
+  by_cases hp : p.Prime
+  · have hu : (p : ZMod q) * (u : ZMod q) = (p : ZMod q) * ((u.val.val : ℕ) : ZMod q) := by
+      rw [ZMod.natCast_zmod_val]
+    rw [hu, stdAddChar_mul_eq_Ex]
+    simp only [primeWeight, hp, ite_true, mangoldt, ArithmeticFunction.vonMangoldt_apply_prime hp,
+      Conjectures.Goldbach.AnalyticLargeSieve_aux.Ex, mul_assoc]
+  · simp [primeWeight, hp]
+
+private theorem square_atUnit (N q : ℕ) [NeZero q] (u : (ZMod q)ˣ) :
+    ((‖primeAtUnit N q u‖ ^ 2 : ℝ) : ℂ) =
+      ∑ r ∈ primesBelow N, ∑ p ∈ primesBelow N, (Real.log r : ℂ) * (Real.log p : ℂ) *
+        ZMod.stdAddChar (((p : ZMod q) - (r : ZMod q)) * (u : ZMod q)) := by
+  have phaseStar (x : ZMod q) : star (ZMod.stdAddChar x) = ZMod.stdAddChar (-x) := by
+    change star (ZMod.toCircle x : ℂ) = (ZMod.toCircle (-x) : ℂ)
+    rw [AddChar.map_neg_eq_inv, Circle.coe_inv_eq_conj, Complex.star_def]
+  rw [← Complex.normSq_eq_norm_sq, Complex.normSq_eq_conj_mul_self, atUnit_phase]
+  change star (∑ p ∈ primesBelow N, (Real.log p : ℂ) *
+    ZMod.stdAddChar ((p : ZMod q) * (u : ZMod q))) * _ = _
+  rw [star_sum, Finset.sum_mul_sum]
+  apply sum_congr rfl
+  intro r _
+  apply sum_congr rfl
+  intro p _
+  rw [star_mul, phaseStar, sub_mul, sub_eq_add_neg, AddChar.map_add_eq_mul]
+  simp only [Complex.star_def, Complex.conj_ofReal]
+  ring
+
+theorem primeDifferences_odd (N q : ℕ) {χ : DirichletCharacter ℂ q} (hχ : χ.Odd) :
+    primeDifferences N q χ = 0 := by
+  have hpair (r p : ℕ) : (Real.log p : ℂ) * (Real.log r : ℂ) *
+      χ ((r : ZMod q) - (p : ZMod q)) =
+      -((Real.log r : ℂ) * (Real.log p : ℂ) * χ ((p : ZMod q) - (r : ZMod q))) := by
+    rw [← neg_sub (p : ZMod q) (r : ZMod q), hχ.eval_neg]
+    ring
+  have hx : primeDifferences N q χ = -primeDifferences N q χ := by
+    unfold primeDifferences
+    conv_lhs => rw [Finset.sum_comm]
+    rw [← Finset.sum_neg_distrib]
+    apply sum_congr rfl
+    intro r _
+    rw [← Finset.sum_neg_distrib]
+    exact sum_congr rfl (fun p _ => hpair r p)
+  linear_combination (1 / 2 : ℂ) * hx
+
+/-- The primitive multiplicative Fourier coefficients of the squared prime sum
+are Gauss sums times character sums of prime differences. -/
+theorem coefficient_eq_gauss (N q : ℕ) [NeZero q] {χ : DirichletCharacter ℂ q}
+    (hχ : χ.IsPrimitive) :
+    coefficient N q χ = gaussSum χ ZMod.stdAddChar * primeDifferences N q χ⁻¹ := by
+  classical
+  have hu (d : ZMod q) :
+      (∑ u : (ZMod q)ˣ, χ (u : ZMod q) * ZMod.stdAddChar (d * (u : ZMod q))) =
+        χ⁻¹ d * gaussSum χ ZMod.stdAddChar := by
+    calc
+      _ = ∑ x : ZMod q, χ x * ZMod.stdAddChar (d * x) := sum_units_eq_sum_residues χ _
+      _ = gaussSum χ (ZMod.stdAddChar.mulShift d) := by simp only [gaussSum, AddChar.mulShift_apply]
+      _ = _ := gaussSum_mulShift_of_isPrimitive ZMod.stdAddChar hχ d
+  unfold coefficient unitCharSum
+  simp_rw [square_atUnit, Finset.sum_mul]
+  rw [Finset.sum_comm]
+  conv_lhs =>
+    enter [2, r]
+    rw [Finset.sum_comm]
+  have rearrange (r p : ℕ) (u : (ZMod q)ˣ) : (Real.log r : ℂ) * (Real.log p : ℂ) *
+      ZMod.stdAddChar (((p : ZMod q) - (r : ZMod q)) * (u : ZMod q)) * χ (u : ZMod q) =
+      ((Real.log r : ℂ) * (Real.log p : ℂ)) *
+        (χ (u : ZMod q) * ZMod.stdAddChar (((p : ZMod q) - (r : ZMod q)) * (u : ZMod q))) := by ring
+  simp_rw [rearrange, ← Finset.mul_sum, hu]
+  rw [primeDifferences, Finset.mul_sum]
+  apply sum_congr rfl
+  intro r _
+  rw [Finset.mul_sum]
+  apply sum_congr rfl
+  intro p _
+  ring
+
+private theorem prime_primitive {q : ℕ} (hq : q.Prime) {χ : DirichletCharacter ℂ q}
+    (hχ : χ ≠ 1) : χ.IsPrimitive := by
+  have : NeZero q := ⟨hq.ne_zero⟩
+  rcases (Nat.dvd_prime hq).1 χ.conductor_dvd_level with h | h
+  · exact (hχ (χ.eq_one_iff_conductor_eq_one.2 h)).elim
+  · exact h
+
+theorem coefficient_odd (N q : ℕ) (hq : q.Prime) {χ : DirichletCharacter ℂ q}
+    (hχ : χ.Odd) : coefficient N q χ = 0 := by
+  have : NeZero q := ⟨hq.ne_zero⟩
+  have hn : χ ≠ 1 := by
+    rintro rfl
+    exact DirichletCharacter.not_even_and_odd (1 : DirichletCharacter ℂ q)
+      ⟨DirichletCharacter.even_one, hχ⟩
+  have hinv : χ⁻¹.Odd := by
+    change χ⁻¹ (-1) = -1
+    rw [MulChar.inv_apply_eq_inv', show χ (-1) = -1 from hχ, inv_neg, inv_one]
+  rw [coefficient_eq_gauss N q (prime_primitive hq hn), primeDifferences_odd N q hinv, mul_zero]
+
+noncomputable def evenNonprincipal (q : ℕ) : Finset (DirichletCharacter ℂ q) := by
+  classical
+  exact univ.filter (fun χ => χ.Even ∧ χ ≠ 1)
+
+private theorem mem_evenNonprincipal {q : ℕ} {χ : DirichletCharacter ℂ q} :
+    χ ∈ evenNonprincipal q ↔ χ.Even ∧ χ ≠ 1 := by
+  classical
+  simp [evenNonprincipal]
+
+private theorem split_sum {A : Type*} [AddCommMonoid A] (q : ℕ) (F : DirichletCharacter ℂ q → A)
+    (hF : ∀ χ, χ.Odd → F χ = 0) :
+    (∑ χ : DirichletCharacter ℂ q, F χ) = F 1 + ∑ χ ∈ evenNonprincipal q, F χ := by
+  classical
+  have hdis : Disjoint ({1} : Finset (DirichletCharacter ℂ q)) (evenNonprincipal q) := by
+    simp [evenNonprincipal]
+  have hs : (∑ χ : DirichletCharacter ℂ q, F χ) =
+      ∑ χ ∈ ({1} ∪ evenNonprincipal q), F χ := by
+    symm
+    apply sum_subset (subset_univ _)
+    intro χ _ hχ
+    have hn : χ ≠ 1 := by
+      rintro rfl
+      exact hχ (mem_union_left _ (mem_singleton_self _))
+    have hne : ¬χ.Even := fun he => hχ (mem_union_right _ (mem_filter.mpr ⟨mem_univ _, he, hn⟩))
+    exact hF χ (χ.even_or_odd.resolve_left hne)
+  rw [hs, sum_union hdis, sum_singleton]
+
+theorem split_contribution (N q b : ℕ) (hq : q.Prime) :
+    contribution N q b univ =
+      contribution N q b {1} + contribution N q b (evenNonprincipal q) := by
+  classical
+  unfold contribution
+  rw [split_sum q (fun χ => coefficient N q χ * star (χ (b : ZMod q)))
+    (fun χ hχ => by rw [coefficient_odd N q hq hχ, zero_mul]), sum_singleton, add_div]
+
+/-- Squared norm of the contribution from primitive characters, bounded without
+reference to the numerator. -/
+theorem primitive_contribution_sq (N q b : ℕ) (hq : q.Prime)
+    (E : Finset (DirichletCharacter ℂ q)) (hE : ∀ χ ∈ E, χ.IsPrimitive) :
+    ‖contribution N q b E‖ ^ 2 ≤ 2 * ∑ χ ∈ E, ‖primeDifferences N q χ⁻¹‖ ^ 2 := by
+  classical
+  have : NeZero q := ⟨hq.ne_zero⟩
+  let D := fun χ : DirichletCharacter ℂ q => ‖primeDifferences N q χ⁻¹‖
+  have hphi : (0 : ℝ) < q.totient := by exact_mod_cast Nat.totient_pos.2 hq.pos
+  have hcard : (E.card : ℝ) ≤ q.totient := by
+    exact_mod_cast (E.card_le_univ.trans_eq (by
+      rw [← Nat.card_eq_fintype_card, DirichletCharacter.card_eq_totient_of_hasEnoughRootsOfUnity]))
+  have hscale : (q : ℝ) ≤ 2 * q.totient := by
+    rw [Nat.totient_prime hq, Nat.cast_sub hq.one_le, Nat.cast_one]
+    have ht : (2 : ℝ) ≤ q := by exact_mod_cast hq.two_le
+    linarith
+  have hnum : ‖∑ χ ∈ E, coefficient N q χ * star (χ (b : ZMod q))‖ ≤
+      Real.sqrt q * ∑ χ ∈ E, D χ := by
+    rw [mul_sum]
+    apply (norm_sum_le _ _).trans
+    apply sum_le_sum
+    intro χ hχ
+    rw [norm_mul, norm_star, coefficient_eq_gauss N q (hE χ hχ), norm_mul,
+      DirichletCharacter.norm_gaussSum_stdAddChar (hE χ hχ)]
+    exact mul_le_of_le_one_right (by positivity) (χ.norm_le_one _)
+  have hcs := sq_sum_le_card_mul_sum_sq (s := E) (f := D)
+  have hweights : 0 ≤ ∑ χ ∈ E, D χ ^ 2 := sum_nonneg (fun _ _ => sq_nonneg _)
+  have hfactor : (q : ℝ) * E.card ≤ 2 * (q.totient : ℝ) ^ 2 := by
+    calc
+      _ ≤ (2 * (q.totient : ℝ)) * q.totient :=
+        mul_le_mul hscale hcard (by positivity) (by positivity)
+      _ = _ := by ring
+  rw [contribution, norm_div, Complex.norm_natCast, div_pow]
+  apply (div_le_iff₀ (sq_pos_of_pos hphi)).2
+  calc
+    _ ≤ (Real.sqrt q * ∑ χ ∈ E, D χ) ^ 2 :=
+      pow_le_pow_left₀ (norm_nonneg _) hnum 2
+    _ = (q : ℝ) * (∑ χ ∈ E, D χ) ^ 2 := by rw [mul_pow, Real.sq_sqrt (Nat.cast_nonneg q)]
+    _ ≤ (q : ℝ) * (E.card * ∑ χ ∈ E, D χ ^ 2) :=
+      mul_le_mul_of_nonneg_left hcs (Nat.cast_nonneg q)
+    _ = ((q : ℝ) * E.card) * ∑ χ ∈ E, D χ ^ 2 := by ring
+    _ ≤ (2 * (q.totient : ℝ) ^ 2) * ∑ χ ∈ E, D χ ^ 2 :=
+      mul_le_mul_of_nonneg_right hfactor hweights
+    _ = _ := by dsimp [D]; ring
+
+noncomputable def dispersion (N : ℕ) : ℝ :=
+  ∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖primeDifferences N q χ⁻¹‖ ^ 2
+
+theorem residual_sq (N : ℕ) (a : ℕ → ℕ) :
+    (∑ q ∈ band N, ‖contribution N q (a q) (evenNonprincipal q)‖) ^ 2 ≤
+      2 * Real.sqrt N * dispersion N := by
+  classical
+  have hc : ((band N).card : ℝ) ≤ Real.sqrt N := by
+    have hn : (band N).card ≤ N.sqrt := by
+      have h := card_filter_le (s := Icc 2 N.sqrt) (p := fun q => Nat.Prime q ∧ N ≤ 4 * q ^ 2)
+      rw [Nat.card_Icc] at h
+      exact h.trans (by omega)
+    exact (show ((band N).card : ℝ) ≤ (N.sqrt : ℝ) by exact_mod_cast hn).trans
+      Real.nat_sqrt_le_real_sqrt
+  have hsum : (∑ q ∈ band N, ‖contribution N q (a q) (evenNonprincipal q)‖ ^ 2) ≤
+      2 * dispersion N := by
+    unfold dispersion
+    rw [mul_sum]
+    apply sum_le_sum
+    intro q hq
+    have hp := (mem_filter.mp hq).2.1
+    apply primitive_contribution_sq N q (a q) hp
+    intro χ hχ
+    exact prime_primitive hp (mem_evenNonprincipal.mp hχ).2
+  calc
+    _ ≤ ((band N).card : ℝ) * ∑ q ∈ band N, ‖contribution N q (a q) (evenNonprincipal q)‖ ^ 2 :=
+      sq_sum_le_card_mul_sum_sq
+    _ ≤ Real.sqrt N * (2 * dispersion N) :=
+      mul_le_mul hc hsum (sum_nonneg (fun _ _ => sq_nonneg _)) (Real.sqrt_nonneg _)
+    _ = _ := by ring
+
+theorem principal_sum (N : ℕ) (hN : 2 ≤ N) (a : ℕ → ℕ) :
+    (∑ q ∈ band N, ‖contribution N q (a q) {1}‖) ≤
+      (4 * (Real.pi + 1) * (Real.log 4 + 4)) * (N : ℝ) ^ (3 / 2 : ℝ) * Real.log N := by
+  have hx : (0 : ℝ) < N := by exact_mod_cast (show 0 < N by omega)
+  have hroot := Real.sqrt_pos.2 hx
+  have hscale : (N : ℝ) ^ 2 / Real.sqrt N = (N : ℝ) ^ (3 / 2 : ℝ) := by
+    rw [← Real.rpow_two (N : ℝ), Real.sqrt_eq_rpow, ← Real.rpow_sub hx]
+    norm_num
+  calc
+    _ ≤ ∑ q ∈ band N, (4 / Real.sqrt N) * denominatorEnergy N q primeWeight := by
+      apply sum_le_sum
+      intro q hq
+      have hp := (mem_filter.mp hq).2.1
+      have : NeZero q := ⟨hp.ne_zero⟩
+      have ht : (0 : ℝ) < q.totient := by exact_mod_cast Nat.totient_pos.2 hp.pos
+      apply (contribution_le N q (a q) {1}).trans
+      apply mul_le_mul_of_nonneg_right _ (denominatorEnergy_nonneg ..)
+      rw [card_singleton, Nat.cast_one]
+      exact (div_le_div_iff₀ ht hroot).2 (by simpa only [one_mul] using band_totient hq)
+    _ = (4 / Real.sqrt N) * ∑ q ∈ band N, denominatorEnergy N q primeWeight := (mul_sum ..).symm
+    _ ≤ (4 / Real.sqrt N) * ((Real.pi + 1) * (Real.log 4 + 4) * (N : ℝ) ^ 2 * Real.log N) :=
+      mul_le_mul_of_nonneg_left (prime_total N hN) (by positivity)
+    _ = (4 * (Real.pi + 1) * (Real.log 4 + 4)) * ((N : ℝ) ^ 2 / Real.sqrt N) * Real.log N := by ring
+    _ = _ := by rw [hscale]
+
+/-- Finite bound for the actual prime energy with an independently chosen
+reduced numerator at each prime denominator. -/
+theorem energy_le_dispersion (N : ℕ) (hN : 2 ≤ N) (a : ℕ → ℕ) (ha : reduced a) :
+    energy N a primeWeight ≤
+      (4 * (Real.pi + 1) * (Real.log 4 + 4)) * (N : ℝ) ^ (3 / 2 : ℝ) * Real.log N +
+        Real.sqrt (2 * Real.sqrt N * dispersion N) := by
+  calc
+    _ ≤ ∑ q ∈ band N,
+        (‖contribution N q (a q) {1}‖ + ‖contribution N q (a q) (evenNonprincipal q)‖) := by
+      apply sum_le_sum
+      intro q hq
+      have hp := (mem_filter.mp hq).2.1
+      obtain ⟨hlt, hcop⟩ := ha q hp
+      have h := congrArg norm (contribution_univ N q (a q) hlt hcop)
+      rw [Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)] at h
+      rw [← h, split_contribution N q (a q) hp]
+      exact norm_add_le _ _
+    _ ≤ _ := by
+      rw [sum_add_distrib]
+      exact add_le_add (principal_sum N hN a) (Real.le_sqrt_of_sq_le (residual_sq N a))
+
+/-- The sufficient exponent for the dispersion of weighted prime differences. -/
+theorem energy_of_dispersion_power (N : ℕ) (hN : 2 ≤ N) (a : ℕ → ℕ) (ha : reduced a)
+    (δ : ℝ) (hd : dispersion N ≤ (N : ℝ) ^ (10 / 3 + 2 * δ)) :
+    energy N a primeWeight ≤
+      (4 * (Real.pi + 1) * (Real.log 4 + 4)) * (N : ℝ) ^ (3 / 2 : ℝ) * Real.log N +
+        Real.sqrt 2 * (N : ℝ) ^ (23 / 12 + δ) := by
+  have hx : (0 : ℝ) < N := by exact_mod_cast (show 0 < N by omega)
+  apply (energy_le_dispersion N hN a ha).trans
+  apply add_le_add le_rfl
+  apply (Real.sqrt_le_iff).2
+  refine ⟨by positivity, ?_⟩
+  calc
+    _ ≤ 2 * Real.sqrt N * (N : ℝ) ^ (10 / 3 + 2 * δ) :=
+      mul_le_mul_of_nonneg_left hd (by positivity)
+    _ = 2 * ((N : ℝ) ^ (1 / 2 : ℝ) * (N : ℝ) ^ (10 / 3 + 2 * δ)) := by
+      rw [Real.sqrt_eq_rpow, mul_assoc]
+    _ = _ := by
+      rw [← Real.rpow_add hx, mul_pow, Real.sq_sqrt (by norm_num : (0 : ℝ) ≤ 2),
+        ← Real.rpow_mul_natCast hx.le]
+      congr 2
+      push_cast
+      ring
+
+theorem prime_bound_of_dispersion
+    (hD : ∀ ε : ℝ, 0 < ε → ∀ᶠ N : ℕ in Filter.atTop, dispersion N ≤ (N : ℝ) ^ (10 / 3 + ε)) :
+    ∀ η : ℝ, 0 < η → ∃ K : ℕ, ∀ N : ℕ, K ≤ N → 2 ≤ N → ∀ a : ℕ → ℕ, reduced a →
+      energy N a primeWeight ≤ (N : ℝ) ^ (23 / 12 + η) := by
+  intro η hη
+  let δ := η / 2
+  let C := 4 * (Real.pi + 1) * (Real.log 4 + 4)
+  have hδ : 0 < δ := by dsimp [δ]; positivity
+  have hC : 0 < C := by dsimp [C]; positivity
+  have hlog : ∀ᶠ N : ℕ in Filter.atTop,
+      ‖Real.log (N : ℝ)‖ ≤ 1 / C * ‖(N : ℝ) ^ (5 / 12 : ℝ)‖ :=
+    tendsto_natCast_atTop_atTop.eventually
+      ((isLittleO_log_rpow_atTop (by norm_num : (0 : ℝ) < 5 / 12)).bound (by positivity))
+  have habsorb : ∀ᶠ N : ℕ in Filter.atTop, 3 ≤ (N : ℝ) ^ δ :=
+    ((tendsto_rpow_atTop hδ).comp tendsto_natCast_atTop_atTop).eventually (Filter.eventually_ge_atTop 3)
+  apply Filter.eventually_atTop.mp
+  filter_upwards [hD (2 * δ) (by positivity), hlog, habsorb] with N hd hl hc
+  intro hN a ha
+  have hx : (1 : ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  have hp : (0 : ℝ) < N := zero_lt_one.trans_le hx
+  rw [Real.norm_eq_abs, abs_of_nonneg (Real.log_nonneg hx),
+    Real.norm_eq_abs, abs_of_nonneg (Real.rpow_nonneg hp.le _)] at hl
+  have hClog : C * Real.log N ≤ (N : ℝ) ^ (5 / 12 : ℝ) := by
+    apply (mul_le_mul_of_nonneg_left hl hC.le).trans_eq
+    field_simp
+  have hprincipal : C * (N : ℝ) ^ (3 / 2 : ℝ) * Real.log N ≤ (N : ℝ) ^ (23 / 12 : ℝ) := by
+    calc
+      _ = (N : ℝ) ^ (3 / 2 : ℝ) * (C * Real.log N) := by ring
+      _ ≤ (N : ℝ) ^ (3 / 2 : ℝ) * (N : ℝ) ^ (5 / 12 : ℝ) :=
+        mul_le_mul_of_nonneg_left hClog (Real.rpow_nonneg hp.le _)
+      _ = _ := by rw [← Real.rpow_add hp]; norm_num
+  have hmono : (N : ℝ) ^ (23 / 12 : ℝ) ≤ (N : ℝ) ^ (23 / 12 + δ) :=
+    Real.rpow_le_rpow_of_exponent_le hx (by linarith)
+  have hs : Real.sqrt 2 ≤ 2 := (Real.sqrt_le_iff).2 ⟨by norm_num, by norm_num⟩
+  have hpow := Real.rpow_nonneg hp.le (23 / 12 + δ)
+  calc
+    _ ≤ C * (N : ℝ) ^ (3 / 2 : ℝ) * Real.log N + Real.sqrt 2 * (N : ℝ) ^ (23 / 12 + δ) :=
+      energy_of_dispersion_power N hN a ha δ hd
+    _ ≤ (N : ℝ) ^ (23 / 12 + δ) + 2 * (N : ℝ) ^ (23 / 12 + δ) := by
+      exact add_le_add (hprincipal.trans hmono) (mul_le_mul_of_nonneg_right hs hpow)
+    _ = 3 * (N : ℝ) ^ (23 / 12 + δ) := by ring
+    _ ≤ (N : ℝ) ^ δ * (N : ℝ) ^ (23 / 12 + δ) := mul_le_mul_of_nonneg_right hc hpow
+    _ = _ := by rw [← Real.rpow_add hp]; congr 1; dsimp [δ]; ring
+
+private theorem coefficient_one (N q : ℕ) [NeZero q] :
+    coefficient N q 1 = (denominatorEnergy N q primeWeight : ℂ) := by
+  calc
+    _ = ∑ u : (ZMod q)ˣ, ((‖primeAtUnit N q u‖ ^ 2 : ℝ) : ℂ) := by
+      unfold coefficient unitCharSum
+      apply sum_congr rfl
+      intro u _
+      rw [MulChar.one_apply u.isUnit, mul_one]
+    _ = _ := by
+      have h : (∑ u : (ZMod q)ˣ, ‖primeAtUnit N q u‖ ^ 2) = denominatorEnergy N q primeWeight :=
+        sum_units_val q (fun b => ‖expSum N primeWeight ((b : ℝ) / q)‖ ^ 2)
+      exact_mod_cast h
+
+/-- The centered fourth moment over nonzero numerators measures exactly the
+dispersion of the even nonprincipal character sums at a prime modulus. -/
+theorem fourth_moment_identity (N q : ℕ) (hq : q.Prime) :
+    (denominatorEnergy N q primeWeight) ^ 2 +
+        (q : ℝ) * (∑ χ ∈ evenNonprincipal q, ‖primeDifferences N q χ⁻¹‖ ^ 2) =
+      (q.totient : ℝ) * ∑ u : (ZMod q)ˣ, ‖primeAtUnit N q u‖ ^ 4 := by
+  classical
+  have : NeZero q := ⟨hq.ne_zero⟩
+  have hnorm (χ : DirichletCharacter ℂ q) (hχ : χ ∈ evenNonprincipal q) :
+      ‖coefficient N q χ‖ ^ 2 = (q : ℝ) * ‖primeDifferences N q χ⁻¹‖ ^ 2 := by
+    have hp := prime_primitive hq (mem_evenNonprincipal.mp hχ).2
+    rw [coefficient_eq_gauss N q hp, norm_mul, mul_pow, norm_gaussSum_sq hp]
+  have ht := charParseval_normSq (n := q) (fun u => ((‖primeAtUnit N q u‖ ^ 2 : ℝ) : ℂ))
+  change (∑ χ : DirichletCharacter ℂ q, ‖coefficient N q χ‖ ^ 2) = _ at ht
+  rw [split_sum q (fun χ => ‖coefficient N q χ‖ ^ 2)
+    (fun χ hχ => by simp [coefficient_odd N q hq hχ]),
+    coefficient_one, Complex.norm_real, Real.norm_eq_abs,
+    abs_of_nonneg (denominatorEnergy_nonneg ..), sum_congr rfl hnorm, ← mul_sum] at ht
+  apply ht.trans
+  congr 1
+  apply sum_congr rfl
+  intro u _
+  rw [Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg (sq_nonneg ‖primeAtUnit N q u‖)]
+  ring
+
+/-- Number of prime pairs at a positive directed gap, weighted by both logarithms. -/
+noncomputable def gapWeight (N h : ℕ) : ℝ :=
+  ∑ r ∈ (primesBelow N).filter (fun r => r + h ∈ primesBelow N),
+    Real.log r * Real.log (r + h : ℕ)
+
+noncomputable def shortSum (N H q : ℕ) (χ : DirichletCharacter ℂ q) : ℂ :=
+  charSum (fun h => (gapWeight N h : ℂ)) 1 H q χ
+
+private theorem gapWeight_norm (N h : ℕ) (hN : 2 ≤ N) :
+    ‖(gapWeight N h : ℂ)‖ ≤ (N : ℝ) * Real.log N ^ 2 := by
+  let B := (primesBelow N).filter (fun r => r + h ∈ primesBelow N)
+  have hlog (p : ℕ) (hp : p ∈ primesBelow N) : 0 ≤ Real.log p ∧ Real.log p ≤ Real.log N := by
+    obtain ⟨hm, hprime⟩ := mem_filter.mp hp
+    have hlt : p < N := mem_range.mp hm
+    exact ⟨Real.log_nonneg (by exact_mod_cast hprime.one_le),
+      Real.log_le_log (by exact_mod_cast hprime.pos) (by exact_mod_cast hlt.le)⟩
+  have h0 : 0 ≤ gapWeight N h := by
+    apply sum_nonneg
+    intro r hr
+    exact mul_nonneg (hlog _ (mem_filter.mp hr).1).1 (hlog _ (mem_filter.mp hr).2).1
+  rw [Complex.norm_real, Real.norm_eq_abs, abs_of_nonneg h0]
+  have hcard : B.card ≤ N := by
+    calc
+      _ ≤ (range N).card := card_le_card (fun r hr => (mem_filter.mp (mem_filter.mp hr).1).1)
+      _ = _ := card_range N
+  have hln : 0 ≤ Real.log (N : ℝ) := Real.log_nonneg (by exact_mod_cast (show 1 ≤ N by omega))
+  calc
+    _ ≤ ∑ _r ∈ B, Real.log N ^ 2 := by
+      apply sum_le_sum
+      intro r hr
+      obtain ⟨h₁, h₂⟩ := mem_filter.mp hr
+      rw [sq]
+      exact mul_le_mul (hlog _ h₁).2 (hlog _ h₂).2 (hlog _ h₂).1 hln
+    _ = (B.card : ℝ) * Real.log N ^ 2 := by simp
+    _ ≤ _ := mul_le_mul_of_nonneg_right (by exact_mod_cast hcard) (sq_nonneg _)
+
+private theorem band_char_sieve (N H : ℕ) (hH : H ≤ N) (c : ℕ → ℂ) :
+    (∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖charSum c 1 H q χ‖ ^ 2) ≤
+      ((Real.pi + 1) * N) * ∑ h ∈ Ico 1 (1 + H), ‖c h‖ ^ 2 := by
+  classical
+  let F := fun q : ℕ => ((q : ℝ) / q.totient) * ∑ χ ∈ primChars q, ‖charSum c 1 H q χ‖ ^ 2
+  have hlarge : (∑ q ∈ Icc 1 N.sqrt, F q) ≤
+      (Real.pi * H + (N.sqrt : ℝ) ^ 2) * ∑ h ∈ Ico 1 (1 + H), ‖c h‖ ^ 2 := by
+    rw [← sum_range_add_one]
+    simpa only [F, primChars, sum_filter, charSum, Nat.cast_add, Nat.cast_one] using
+      Conjectures.Goldbach.MultiplicativeLargeSieve 1 H N.sqrt c
+  calc
+    _ ≤ ∑ q ∈ band N, F q := by
+      apply sum_le_sum
+      intro q hq
+      have hp := (mem_filter.mp hq).2.1
+      have hsub : evenNonprincipal q ⊆ primChars q := by
+        intro χ hχ
+        exact mem_filter.mpr ⟨mem_univ _, prime_primitive hp (mem_evenNonprincipal.mp hχ).2⟩
+      have ht : (0 : ℝ) < q.totient := by exact_mod_cast Nat.totient_pos.2 hp.pos
+      apply (sum_le_sum_of_subset_of_nonneg hsub (fun χ _ _ => sq_nonneg ‖charSum c 1 H q χ‖)).trans
+      exact le_mul_of_one_le_left (sum_nonneg (fun _ _ => sq_nonneg _))
+        ((one_le_div ht).2 (by exact_mod_cast Nat.totient_le q))
+    _ ≤ ∑ q ∈ Icc 1 N.sqrt, F q := by
+      apply sum_le_sum_of_subset_of_nonneg (band_subset N)
+      intro q _ _
+      dsimp only [F]
+      exact mul_nonneg (by positivity) (sum_nonneg (fun _ _ => sq_nonneg _))
+    _ ≤ _ := hlarge
+    _ ≤ _ := by
+      have hs : (N.sqrt : ℝ) ^ 2 ≤ N := by exact_mod_cast Nat.sqrt_le' N
+      have hh : (H : ℝ) ≤ N := by exact_mod_cast hH
+      apply mul_le_mul_of_nonneg_right _ (sum_nonneg (fun _ _ => sq_nonneg _))
+      linarith [mul_le_mul_of_nonneg_left hh Real.pi_pos.le]
+
+private theorem norm_short_inv (N H q : ℕ) (χ : DirichletCharacter ℂ q) :
+    ‖shortSum N H q χ⁻¹‖ = ‖shortSum N H q χ‖ := by
+  have hs : star (shortSum N H q χ) = shortSum N H q χ⁻¹ := by
+    unfold shortSum charSum
+    rw [star_sum]
+    apply sum_congr rfl
+    intro h _
+    rw [star_mul, MulChar.star_apply', Complex.star_def, Complex.conj_ofReal, mul_comm]
+  rw [← hs, norm_star]
+
+/-- All positive prime gaps up to the cube root have dispersion at the
+required power, up to four logarithms. Both orientations have equal weight. -/
+theorem short_gap_dispersion (N H : ℕ) (hN : 2 ≤ N)
+    (hH : (H : ℝ) ≤ (N : ℝ) ^ (1 / 3 : ℝ)) :
+    (∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖2 * shortSum N H q χ⁻¹‖ ^ 2) ≤
+      (4 * (Real.pi + 1)) * (N : ℝ) ^ (10 / 3 : ℝ) * Real.log N ^ 4 := by
+  have hx : (1 : ℝ) ≤ N := by exact_mod_cast (show 1 ≤ N by omega)
+  have hxpos : (0 : ℝ) < N := zero_lt_one.trans_le hx
+  have hHN : H ≤ N := by
+    have h := hH.trans (Real.rpow_le_rpow_of_exponent_le hx (by norm_num : (1 / 3 : ℝ) ≤ 1))
+    rw [Real.rpow_one] at h
+    exact_mod_cast h
+  have hcoeff : (∑ h ∈ Ico 1 (1 + H), ‖(gapWeight N h : ℂ)‖ ^ 2) ≤
+      (N : ℝ) ^ (1 / 3 : ℝ) * ((N : ℝ) * Real.log N ^ 2) ^ 2 := by
+    calc
+      _ ≤ ∑ _h ∈ Ico 1 (1 + H), ((N : ℝ) * Real.log N ^ 2) ^ 2 :=
+        sum_le_sum (fun h _ => pow_le_pow_left₀ (norm_nonneg _) (gapWeight_norm N h hN) 2)
+      _ = (H : ℝ) * ((N : ℝ) * Real.log N ^ 2) ^ 2 := by simp
+      _ ≤ _ := mul_le_mul_of_nonneg_right hH (sq_nonneg _)
+  have hfactor (q : ℕ) (χ : DirichletCharacter ℂ q) :
+      ‖2 * shortSum N H q χ⁻¹‖ ^ 2 = 4 * ‖shortSum N H q χ‖ ^ 2 := by
+    rw [norm_mul, norm_short_inv]
+    norm_num
+    ring
+  have hscale : (N : ℝ) ^ 3 * (N : ℝ) ^ (1 / 3 : ℝ) = (N : ℝ) ^ (10 / 3 : ℝ) := by
+    rw [← Real.rpow_natCast (N : ℝ) 3, ← Real.rpow_add hxpos]
+    norm_num
+  calc
+    _ = 4 * ∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖shortSum N H q χ‖ ^ 2 := by
+      simp_rw [hfactor]
+      simp_rw [mul_sum]
+    _ ≤ 4 * (((Real.pi + 1) * N) * (∑ h ∈ Ico 1 (1 + H), ‖(gapWeight N h : ℂ)‖ ^ 2)) :=
+      mul_le_mul_of_nonneg_left (band_char_sieve N H hHN (fun h => (gapWeight N h : ℂ))) (by norm_num)
+    _ ≤ 4 * (((Real.pi + 1) * N) * ((N : ℝ) ^ (1 / 3 : ℝ) * ((N : ℝ) * Real.log N ^ 2) ^ 2)) := by
+      gcongr
+    _ = (4 * (Real.pi + 1)) * ((N : ℝ) ^ 3 * (N : ℝ) ^ (1 / 3 : ℝ)) * Real.log N ^ 4 := by ring
+    _ = _ := by rw [hscale]
+
+noncomputable def pairTerm {q : ℕ} (χ : DirichletCharacter ℂ q) (r p : ℕ) : ℂ :=
+  (Real.log r : ℂ) * (Real.log p : ℂ) * χ ((p : ZMod q) - (r : ZMod q))
+
+theorem shortSum_pairs (N H q : ℕ) (χ : DirichletCharacter ℂ q) :
+    shortSum N H q χ = ∑ r ∈ primesBelow N, ∑ p ∈ primesBelow N,
+      if r < p ∧ p ≤ r + H then pairTerm χ r p else 0 := by
+  classical
+  let P := primesBelow N
+  let w := fun r p : ℕ => (Real.log r : ℂ) * (Real.log p : ℂ)
+  have hw (h : ℕ) : (gapWeight N h : ℂ) = ∑ r ∈ P.filter (fun r => r + h ∈ P), w r (r + h) := by
+    dsimp only [gapWeight, P, w]
+    push_cast
+    rfl
+  calc
+    _ = ∑ h ∈ Ico 1 (1 + H), ∑ r ∈ P,
+        if r + h ∈ P then w r (r + h) * χ (h : ZMod q) else 0 := by
+      unfold shortSum charSum
+      apply sum_congr rfl
+      intro h _
+      change (gapWeight N h : ℂ) * χ (h : ZMod q) = _
+      rw [hw h, sum_mul, sum_filter]
+    _ = _ := by
+      rw [Finset.sum_comm]
+      apply sum_congr rfl
+      intro r _
+      rw [← sum_filter, ← sum_filter]
+      refine sum_bij (fun h _ => r + h) ?_ ?_ ?_ ?_
+      · intro h hh
+        obtain ⟨hi, hp⟩ := mem_filter.mp hh
+        obtain ⟨hl, hu⟩ := mem_Ico.mp hi
+        exact mem_filter.mpr ⟨hp, by omega⟩
+      · intro h _ k _ hk
+        exact Nat.add_left_cancel hk
+      · intro p hp
+        obtain ⟨hm, hl, hu⟩ := mem_filter.mp hp
+        have he : r + (p-r) = p := by omega
+        have hm' : r + (p-r) ∈ P := by rw [he]; exact hm
+        exact ⟨p-r, mem_filter.mpr ⟨mem_Ico.mpr ⟨by omega, by omega⟩, hm'⟩, he⟩
+      · intro h _
+        simp only [w, pairTerm, Nat.cast_add, add_sub_cancel_left]
+
+noncomputable def farDifferences (N H q : ℕ) (χ : DirichletCharacter ℂ q) : ℂ :=
+  ∑ r ∈ primesBelow N, ∑ p ∈ primesBelow N,
+    if r + H < p ∨ p + H < r then pairTerm χ r p else 0
+
+theorem split_prime_gaps (N H q : ℕ) (hq : q.Prime) {χ : DirichletCharacter ℂ q} (he : χ.Even) :
+    primeDifferences N q χ = 2 * shortSum N H q χ + farDifferences N H q χ := by
+  classical
+  have : Fact q.Prime := ⟨hq⟩
+  let A := fun r p : ℕ => if r < p ∧ p ≤ r + H then pairTerm χ r p else 0
+  let B := fun r p : ℕ => if r + H < p ∨ p + H < r then pairTerm χ r p else 0
+  have swap (r p : ℕ) : pairTerm χ p r = pairTerm χ r p := by
+    unfold pairTerm
+    rw [← neg_sub (p : ZMod q) (r : ZMod q), he.eval_neg]
+    ring
+  have hpair (r p : ℕ) : pairTerm χ r p = A r p + A p r + B r p := by
+    dsimp only [A, B]
+    by_cases hf : r + H < p ∨ p + H < r
+    · rw [ite_eq_left hf, ite_eq_right (by omega : ¬(r < p ∧ p ≤ r + H)),
+        ite_eq_right (by omega : ¬(p < r ∧ r ≤ p + H)), zero_add, zero_add]
+    · rw [ite_eq_right hf, add_zero]
+      rcases lt_trichotomy r p with hl | h | hl
+      · simp [hl, (by omega : p ≤ r + H), hl.not_gt]
+      · subst p
+        simp [pairTerm, MulChar.map_nonunit χ (not_isUnit_zero : ¬IsUnit (0 : ZMod q))]
+      · simp [hl, (by omega : r ≤ p + H), hl.not_gt, swap p r]
+  have hswap : (∑ r ∈ primesBelow N, ∑ p ∈ primesBelow N, A p r) =
+      ∑ r ∈ primesBelow N, ∑ p ∈ primesBelow N, A r p := Finset.sum_comm
+  calc
+    _ = ∑ r ∈ primesBelow N, ∑ p ∈ primesBelow N, (A r p + A p r + B r p) :=
+      sum_congr rfl (fun r _ => sum_congr rfl (fun p _ => hpair r p))
+    _ = _ := by
+      simp_rw [sum_add_distrib]
+      rw [hswap, two_mul, shortSum_pairs]
+      rfl
+
+/-- The remaining dispersion only involves gaps larger than H. -/
+theorem dispersion_le_far (N H : ℕ) (hN : 2 ≤ N) (hH : (H : ℝ) ≤ (N : ℝ) ^ (1 / 3 : ℝ)) :
+    dispersion N ≤ (8 * (Real.pi + 1)) * (N : ℝ) ^ (10 / 3 : ℝ) * Real.log N ^ 4 +
+      2 * ∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖farDifferences N H q χ⁻¹‖ ^ 2 := by
+  classical
+  have hsplit : dispersion N ≤
+      2 * (∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖2 * shortSum N H q χ⁻¹‖ ^ 2) +
+      2 * ∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖farDifferences N H q χ⁻¹‖ ^ 2 := by
+    unfold dispersion
+    simp_rw [mul_sum]
+    rw [← sum_add_distrib]
+    apply sum_le_sum
+    intro q hq
+    rw [← sum_add_distrib]
+    apply sum_le_sum
+    intro χ hχ
+    have hinv : χ⁻¹.Even := by
+      change χ⁻¹ (-1) = 1
+      rw [MulChar.inv_apply_eq_inv', show χ (-1) = 1 from (mem_evenNonprincipal.mp hχ).1, inv_one]
+    rw [split_prime_gaps N H q (mem_filter.mp hq).2.1 hinv]
+    apply (pow_le_pow_left₀ (norm_nonneg _) (norm_add_le _ _) 2).trans
+    nlinarith only [sq_nonneg (‖2 * shortSum N H q χ⁻¹‖ - ‖farDifferences N H q χ⁻¹‖)]
+  apply hsplit.trans
+  apply add_le_add _ le_rfl
+  linarith only [short_gap_dispersion N H hN hH]
+
+private theorem sum_mod_period (q : ℕ) [NeZero q] (f : ZMod q → ℂ) (hf : ∑ x, f x = 0) (N : ℕ) :
+    (∑ m ∈ range N, f (m : ZMod q)) = ∑ m ∈ range (Nat.mod N q), f (m : ZMod q) := by
+  have hq : (∑ m ∈ range q, f (m : ZMod q)) = 0 := by
+    rw [← Fin.sum_univ_eq_sum_range]
+    apply Eq.trans _ hf
+    apply Fintype.sum_equiv (ZMod.finEquiv q).toEquiv
+    intro m
+    congr 1
+    cases q with
+    | zero => exact Fin.elim0 m
+    | succ k => exact Fin.cast_val_eq_self m
+  induction N using Nat.strong_induction_on with
+  | ind N ih =>
+    by_cases hN : N < q
+    · have hm : Nat.mod N q = N := Nat.mod_eq_of_lt hN
+      rw [hm]
+    · have hle : q ≤ N := by omega
+      have hk : N - q < N := by have := NeZero.pos q; omega
+      calc
+        _ = (∑ m ∈ range q, f (m : ZMod q)) +
+            ∑ m ∈ range (N-q), f ((q + m : ℕ) : ZMod q) := by
+          conv_lhs => rw [show N = q + (N-q) by omega]
+          rw [sum_range_add]
+        _ = ∑ m ∈ range (N-q), f (m : ZMod q) := by simp [hq]
+        _ = _ := by
+          have hm : Nat.mod (N-q) q = Nat.mod N q := (Nat.mod_eq_sub_mod hle).symm
+          rw [ih (N-q) hk, hm]
+
+/-- Integer pairs in a complete residue block give the constant-density
+model for prime differences. The common step also allows the odd-integer model. -/
+noncomputable def intervalModel (M d q : ℕ) (χ : DirichletCharacter ℂ q) : ℂ :=
+  ∑ r ∈ range M, ∑ p ∈ range M, χ ((d : ZMod q) * ((p : ZMod q) - (r : ZMod q)))
+
+theorem interval_model_bound (M d q : ℕ) [NeZero q] {χ : DirichletCharacter ℂ q} (hn : χ ≠ 1) :
+    ‖intervalModel M d q χ‖ ≤ (q : ℝ) ^ 2 := by
+  let K := Nat.mod M q
+  have hsum : (∑ x, χ x) = 0 := MulChar.sum_eq_zero_of_ne_one hn
+  have hright (b : ZMod q) : (∑ x, χ (x-b)) = 0 := by
+    apply Eq.trans _ hsum
+    exact Fintype.sum_equiv (Equiv.subRight b) _ _ (fun _ => rfl)
+  have hleft (b : ZMod q) : (∑ x, χ (b-x)) = 0 := by
+    apply Eq.trans _ hsum
+    exact Fintype.sum_equiv (Equiv.subLeft b) _ _ (fun _ => rfl)
+  have hred : intervalModel M d q χ =
+      χ (d : ZMod q) * ∑ r ∈ range K, ∑ p ∈ range K, χ ((p : ZMod q) - (r : ZMod q)) := by
+    unfold intervalModel
+    simp_rw [map_mul, ← mul_sum]
+    congr 1
+    calc
+      _ = ∑ r ∈ range M, ∑ p ∈ range K, χ ((p : ZMod q) - (r : ZMod q)) :=
+        sum_congr rfl (fun r _ => sum_mod_period q (fun x => χ (x - (r : ZMod q))) (hright _) M)
+      _ = ∑ p ∈ range K, ∑ r ∈ range K, χ ((p : ZMod q) - (r : ZMod q)) := by
+        rw [Finset.sum_comm]
+        exact sum_congr rfl (fun p _ => sum_mod_period q (fun x => χ ((p : ZMod q) - x)) (hleft _) M)
+      _ = _ := Finset.sum_comm
+  rw [hred, norm_mul]
+  apply (mul_le_of_le_one_left (norm_nonneg _) (χ.norm_le_one _)).trans
+  calc
+    _ ≤ ∑ r ∈ range K, ‖∑ p ∈ range K, χ ((p : ZMod q) - (r : ZMod q))‖ := norm_sum_le _ _
+    _ ≤ ∑ _r ∈ range K, ∑ _p ∈ range K, (1 : ℝ) := by
+      apply sum_le_sum
+      intro r _
+      exact (norm_sum_le _ _).trans (sum_le_sum (fun p _ => χ.norm_le_one _))
+    _ = (K : ℝ) ^ 2 := by simp [sq]
+    _ ≤ _ := by exact_mod_cast Nat.pow_le_pow_left (Nat.mod_lt M (NeZero.pos q)).le 2
+
+theorem interval_model_dispersion (N M d : ℕ) :
+    (∑ q ∈ band N, ∑ χ ∈ evenNonprincipal q, ‖intervalModel M d q χ⁻¹‖ ^ 2) ≤ (N : ℝ) ^ 3 := by
+  classical
+  have hs : (N.sqrt : ℝ) ^ 2 ≤ N := by exact_mod_cast Nat.sqrt_le' N
+  have hc : (band N).card ≤ N.sqrt := by
+    have h := card_filter_le (Icc 2 N.sqrt) (fun q => Nat.Prime q ∧ N ≤ 4 * q ^ 2)
+    rw [Nat.card_Icc] at h
+    exact h.trans (by omega)
+  calc
+    _ ≤ ∑ _q ∈ band N, (N.sqrt : ℝ) * (N : ℝ) ^ 2 := by
+      apply sum_le_sum
+      intro q hq
+      have hp := (mem_filter.mp hq).2.1
+      have : NeZero q := ⟨hp.ne_zero⟩
+      have hqN := (mem_Icc.mp (mem_filter.mp hq).1).2
+      have hcard : (evenNonprincipal q).card ≤ N.sqrt := by
+        calc
+          _ ≤ Fintype.card (DirichletCharacter ℂ q) := card_le_univ _
+          _ = q.totient := by rw [← Nat.card_eq_fintype_card, DirichletCharacter.card_eq_totient_of_hasEnoughRootsOfUnity]
+          _ ≤ _ := (Nat.totient_le q).trans hqN
+      calc
+        _ ≤ ∑ _χ ∈ evenNonprincipal q, (N : ℝ) ^ 2 := by
+          apply sum_le_sum
+          intro χ hχ
+          have hn : χ⁻¹ ≠ 1 := by simpa using (mem_evenNonprincipal.mp hχ).2
+          apply pow_le_pow_left₀ (norm_nonneg _) _ 2
+          exact (interval_model_bound M d q hn).trans
+            ((pow_le_pow_left₀ (Nat.cast_nonneg q) (by exact_mod_cast hqN) 2).trans hs)
+        _ = ((evenNonprincipal q).card : ℝ) * (N : ℝ) ^ 2 := by simp
+        _ ≤ _ := mul_le_mul_of_nonneg_right (by exact_mod_cast hcard) (sq_nonneg _)
+    _ = ((band N).card : ℝ) * ((N.sqrt : ℝ) * (N : ℝ) ^ 2) := by simp
+    _ ≤ (N.sqrt : ℝ) * ((N.sqrt : ℝ) * (N : ℝ) ^ 2) :=
+      mul_le_mul_of_nonneg_right (by exact_mod_cast hc) (by positivity)
+    _ = (N.sqrt : ℝ) ^ 2 * (N : ℝ) ^ 2 := by ring
+    _ ≤ (N : ℝ) * (N : ℝ) ^ 2 := mul_le_mul_of_nonneg_right hs (sq_nonneg _)
+    _ = _ := by ring
+
+end PrimeDifferences
 
 end GoldbachWorstNumerator
