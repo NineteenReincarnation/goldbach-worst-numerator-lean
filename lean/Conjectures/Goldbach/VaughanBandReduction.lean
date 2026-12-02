@@ -205,4 +205,100 @@ theorem vaughan_long_pp_support (N U D k : ℕ) (hD : D^3 ≤ U) (hk : k ≤ N)
     · simp [OAI.Problem337.Vaughan.longPart, hu]
   rw [hg, mul_zero]
 
+set_option maxHeartbeats 500000 in
+/-- A weighted sum of hyperbolic intervals can be grouped by the product
+index when each weight is bounded and the indices are divisors of that product. -/
+theorem weighted_divisor_intervals_bound
+    (α : ℝ) (a : ℤ) (q N A : ℕ) (hq : 0 < q)
+    (hcop : IsCoprime a (q : ℤ))
+    (happrox : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ)^2)
+    (c : ℕ → ℕ → ℂ) (L : ℕ → ℕ → ℕ) (C D : ℝ) (hC : 0 ≤ C) (hD : 0 ≤ D)
+    (hc : ∀ r ≤ N, ∀ d ∈ r.divisors, ‖c r d‖ ≤ C)
+    (hd : ∀ r ≤ N, (r.divisors.card : ℝ) ≤ D) :
+    ‖∑ r ∈ Ioc 0 (min A N), ∑ d ∈ r.divisors, c r d *
+      ∑ k ∈ Ioc (L r d) (N / r), OAI.Problem337.RealPhase.phase (α * (r * k : ℕ))‖ ≤
+      2 * C * D * OAI.Problem337.RealTypeI.hyperbolicCost (N : ℝ) (min A N) q := by
+  let f (r k : ℕ) : ℂ := OAI.Problem337.RealPhase.phase (α * (r * k : ℕ))
+  let B (r : ℕ) : ℝ := OAI.Problem337.RationalPhaseSpacing.truncatedInv
+    ((N : ℝ) / r) (OAI.Problem337.RationalPhaseSpacing.intDistance (α * r))
+  have hB (r : ℕ) : 0 ≤ B r :=
+    OAI.Problem337.RationalPhaseSpacing.truncatedInv_nonneg (by positivity)
+      (OAI.Problem337.RationalPhaseSpacing.intDistance_nonneg _)
+  have hinterval (r l : ℕ) : ‖∑ k ∈ Ioc l (N / r), f r k‖ ≤ 2 * B r := by
+    by_cases hl : l ≤ N / r
+    · have hs : Ioc l (N / r) = Ioc 0 (N / r) \ Ioc 0 l := by
+        ext k
+        simp only [mem_Ioc, mem_sdiff]
+        omega
+      have hsub : Ioc 0 l ⊆ Ioc 0 (N / r) := fun _ hk => mem_Ioc.mpr
+        ⟨(mem_Ioc.mp hk).1, (mem_Ioc.mp hk).2.trans hl⟩
+      rw [hs, eq_sub_of_add_eq (sum_sdiff hsub : (∑ k ∈ Ioc 0 (N / r) \ Ioc 0 l, f r k) +
+        (∑ k ∈ Ioc 0 l, f r k) = ∑ k ∈ Ioc 0 (N / r), f r k)]
+      exact (norm_sub_le _ _).trans (by
+        rw [two_mul]
+        exact add_le_add
+          (OAI.Problem337.VaughanHyperbolic.norm_phase_Ioc_mul_le_variable α N r _ le_rfl)
+          (OAI.Problem337.VaughanHyperbolic.norm_phase_Ioc_mul_le_variable α N r _ hl))
+    · rw [Ioc_eq_empty_of_le (le_of_not_ge hl), sum_empty, norm_zero]
+      exact mul_nonneg (by norm_num) (hB r)
+  have hfiber (r : ℕ) (hr : r ≤ N) :
+      ‖∑ d ∈ r.divisors, c r d * ∑ k ∈ Ioc (L r d) (N / r), f r k‖ ≤
+        (2 * C * D) * B r := by
+    refine (norm_sum_le _ _).trans ?_
+    calc
+      _ ≤ ∑ d ∈ r.divisors, C * (2 * B r) := by
+        apply sum_le_sum
+        intro d hmem
+        rw [norm_mul]
+        exact mul_le_mul (hc r hr d hmem) (hinterval r (L r d)) (norm_nonneg _) hC
+      _ = (r.divisors.card : ℝ) * (C * (2 * B r)) := by simp
+      _ ≤ D * (C * (2 * B r)) :=
+        mul_le_mul_of_nonneg_right (hd r hr) (mul_nonneg hC (mul_nonneg (by norm_num) (hB r)))
+      _ = _ := by ring
+  refine (norm_sum_le _ _).trans ?_
+  calc
+    _ ≤ ∑ r ∈ Ioc 0 (min A N), (2 * C * D) * B r := by
+      exact sum_le_sum (fun r hr => hfiber r ((mem_Ioc.mp hr).2.trans (min_le_right _ _)))
+    _ = (2 * C * D) * ∑ r ∈ Ioc 0 (min A N), B r := by rw [mul_sum]
+    _ ≤ _ := mul_le_mul_of_nonneg_left
+      (OAI.Problem337.VaughanHyperbolic.sum_variable_reciprocal_Ioc_le
+        α a q hq hcop happrox N (min A N)) (by positivity)
+
+/-- Away from 1, the long Type II coefficient is the negative short Möbius sum. -/
+theorem typeII_eq_neg_short_moebius_sum (U m : ℕ) (hm : m ≠ 1) :
+    typeIICoefficient U m = -∑ d ∈ m.divisors, shortPart U (μ : ArithmeticFunction ℝ) d := by
+  rw [typeIICoefficient, longPart_eq_sub_shortPart, sub_mul,
+    ArithmeticFunction.coe_moebius_mul_coe_zeta]
+  change (1 : ArithmeticFunction ℝ) m - (shortPart U (μ : ArithmeticFunction ℝ) * ζ) m = _
+  rw [ArithmeticFunction.one_apply_ne hm, zero_sub, ArithmeticFunction.coe_mul_zeta_apply]
+
+/-- The portion with product (r=dp) at most (A) after expanding the
+short Möbius divisor sum, with (p) restricted to the long prime factor. -/
+noncomputable def shortDivisorPrimePart (U N A : ℕ) (α : ℝ) : ℂ :=
+  ∑ r ∈ Ioc 0 (min A N), ∑ d ∈ r.divisors,
+    (if d ≤ U ∧ U < r / d ∧ (r / d).Prime then
+      -((μ d : ℝ) : ℂ) * (Real.log (r / d : ℕ) : ℂ) else 0) *
+    ∑ k ∈ Ioc (U / d) (N / r), OAI.Problem337.RealPhase.phase (α * (r * k : ℕ))
+
+theorem short_divisor_prime_bound
+    (α : ℝ) (a : ℤ) (q U N A : ℕ) (hq : 0 < q)
+    (hcop : IsCoprime a (q : ℤ))
+    (happrox : |α - (a : ℝ) / q| ≤ 1 / (q : ℝ)^2)
+    (D : ℝ) (hD : 0 ≤ D) (hd : ∀ r ≤ N, (r.divisors.card : ℝ) ≤ D) :
+    ‖shortDivisorPrimePart U N A α‖ ≤
+      2 * Real.log N * D * OAI.Problem337.RealTypeI.hyperbolicCost (N : ℝ) (min A N) q := by
+  unfold shortDivisorPrimePart
+  refine weighted_divisor_intervals_bound α a q N A hq hcop happrox _ _
+    (Real.log N) D (Real.log_natCast_nonneg N) hD ?_ hd
+  intro r hr d _
+  split_ifs with h
+  · simp only [norm_mul, norm_neg, Complex.norm_real, Real.norm_eq_abs]
+    rw [abs_of_nonneg (Real.log_natCast_nonneg (r / d))]
+    have hl : Real.log (r / d : ℕ) ≤ Real.log N :=
+      Real.log_le_log (by exact_mod_cast h.2.2.pos)
+        (by exact_mod_cast (Nat.div_le_self r d).trans hr)
+    exact (mul_le_mul (abs_real_moebius_le_one d) hl (Real.log_natCast_nonneg _)
+      zero_le_one).trans_eq (one_mul _)
+  · simpa using Real.log_natCast_nonneg N
+
 end GoldbachVaughanBand

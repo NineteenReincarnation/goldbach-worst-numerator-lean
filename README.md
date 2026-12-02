@@ -14,6 +14,8 @@ The required bound on the signed off-diagonal contributions for actual prime gap
 
 With cube-root cutoffs, the short and Type I terms at every reduced fraction in the denominator band are bounded by a constant times N^(2/3) log² N. The higher prime powers in the Type II factor are confined to coefficients supported on integers divisible by a large square. [Lean statements](lean/Conjectures/Goldbach/VaughanBandReduction.lean)
 
+For $U=\lfloor N^{1/3}\rfloor$, the Type II coefficient at $m>U$ equals $-\sum_{d\mid m,\ d\le U}\mu(d)$. Write $m=dk$ and group the resulting sum by $r=dp$, where $p>U$ is prime. At a reduced fraction $a/q$, the interval in $k$ is $U/d<k\le N/r$. The contribution from $r\le A$ has modulus $O_\varepsilon(N^\varepsilon(N/q+A+q))$ by the geometric-sum bound and the divisor bound. With $A=\lfloor N^{17/24}\rfloor$, its square sum over one numerator per prime in the band is $O_\varepsilon(N^{23/12+\varepsilon})$. The remaining triples have $p>N^{3/8}$ and $k<N^{7/24}$. The square-sum bound for those triples remains open here.
+
 ## Build
 
 Install Elan and run these commands from the repository root. [Elan installation](https://github.com/leanprover/elan)
