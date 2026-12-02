@@ -10,6 +10,10 @@ The gap-residue module decomposes centered variance into the diagonal, congruent
 
 The required bound on the signed off-diagonal contributions for actual prime gaps remains open in this development.
 
+## Vaughan decomposition in the square-root band
+
+With cube-root cutoffs, the short and Type I terms at every reduced fraction in the denominator band are bounded by a constant times N^(2/3) log² N. The higher prime powers in the Type II factor are confined to coefficients supported on integers divisible by a large square. [Lean statements](lean/Conjectures/Goldbach/VaughanBandReduction.lean)
+
 ## Build
 
 Install Elan and run these commands from the repository root. [Elan installation](https://github.com/leanprover/elan)
