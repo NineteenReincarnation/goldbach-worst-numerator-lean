@@ -4,6 +4,12 @@ A Lean 4 formalization of partial results for the Goldbach worst-numerator quadr
 
 [WorstNumeratorQuadraticMean.lean](lean/Conjectures/Goldbach/WorstNumeratorQuadraticMean.lean) proves the bound for η > 1/12, reduces the remaining estimate to prime weights, and develops fourth-moment and variance estimates for the dispersion. The bound for 0 < η ≤ 1/12 remains open here. [Original task statement](https://github.com/CGandGameEngineLearner/goldbach-proofs/blob/8133991746ca61f7e11da04cc92cbcbb885fdbc4/research/problems/goldbach/routes/vaughan-bilinear/tasks/L-goldbach-worst-numerator-quadratic-mean.json)
 
+## Centered gap variance
+
+The gap-residue module decomposes centered variance into the diagonal, congruent and opposite-congruent pairs, and the subtraction for the class mean. With total gap mass zero, that last term involves only the gaps outside the unit classes. For even gaps modulo an odd prime, both collision tests reduce to congruence tests on the half gaps. The module also proves that a model can be rescaled to leave a residual of total mass zero. [Lean statements](lean/Conjectures/Goldbach/GapResidueKernel.lean)
+
+The required bound on the signed off-diagonal contributions for actual prime gaps remains open in this development.
+
 ## Build
 
 Install Elan and run these commands from the repository root. [Elan installation](https://github.com/leanprover/elan)
