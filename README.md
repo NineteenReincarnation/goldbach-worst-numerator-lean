@@ -16,6 +16,12 @@ With cube-root cutoffs, the short and Type I terms at every reduced fraction in 
 
 For $U=\lfloor N^{1/3}\rfloor$, the Type II coefficient at $m>U$ equals $-\sum_{d\mid m,\ d\le U}\mu(d)$. Write $m=dk$ and group the resulting sum by $r=dp$, where $p>U$ is prime. At a reduced fraction $a/q$, the interval in $k$ is $U/d<k\le N/r$. The contribution from $r\le A$ has modulus $O_\varepsilon(N^\varepsilon(N/q+A+q))$ by the geometric-sum bound and the divisor bound. With $A=\lfloor N^{17/24}\rfloor$, its square sum over one numerator per prime in the band is $O_\varepsilon(N^{23/12+\varepsilon})$. The remaining triples have $p>N^{3/8}$ and $k<N^{7/24}$. The square-sum bound for those triples remains open here.
 
+## Formalized tail reductions and localized spike dispersion
+
+- [VaughanBandTailReduction.lean](lean/Conjectures/Goldbach/VaughanBandTailReduction.lean) formalizes the divisor bound, the $N^{17/9+\delta}$ higher-prime-power energy bound in the cube-root Type II factor, the $N^{23/12+\delta}$ square-sum bound for $r = dp \le \lfloor N^{17/24}\rfloor$, and lossless equivalences wired into `Conjectures.Cuts.Task62d5ff312e34770dc228a989` (restricting to moduli with fewer than $N^{11/60}$ large numerators). It also establishes a slack-free asymmetric reduction ($U=\lfloor N^{1/4}\rfloor$, $V=\lfloor N^{11/24}\rfloor$) and a divisor-free, Möbius-free pure-prime double-sum reduction at $U=1$, $V=\lfloor N^{17/24}\rfloor$.
+- [DispersionSpikeReduction.lean](lean/Conjectures/Goldbach/DispersionSpikeReduction.lean) generalizes the bad-numerator reduction in `Task62d5ff312e34770dc228a989` to arbitrary amplitude thresholds $\theta$ ($\beta(\theta)=101/60-2\theta$), localizes the fourth-moment dispersion criterion to spike moduli, eliminates all odd prime gaps with dispersion $O(N^2\log^2 N)$, wires `GapResidueKernel` directly to `WorstNumeratorQuadraticMean` with exact even-ramp subtraction, proves off-diagonal collision vanishing on short windows, and formalizes an $L^2$ sharpness witness.
+- [docs/vaughan-and-dispersion-progress.md](docs/vaughan-and-dispersion-progress.md) summarizes all 51 new theorems and documents the quantitative $N^2$ barriers across pointwise, bilinear Type II/III, gap-variance, and archimedean stationary-phase obstructions.
+
 ## Build
 
 Install Elan and run these commands from the repository root. [Elan installation](https://github.com/leanprover/elan)
@@ -28,8 +34,11 @@ Lake uses Lean 4.36.0 from [lean-toolchain](lean/lean-toolchain) and the Mathlib
 
 ## Source and licensing
 
-The original development by NineteenReincarnation is covered by the [MIT license](LICENSE). The three supporting Lean modules are reproduced from [Goldbach Proofs at 81339917](https://github.com/CGandGameEngineLearner/goldbach-proofs/tree/8133991746ca61f7e11da04cc92cbcbb885fdbc4/lean/Conjectures/Goldbach) under the [Apache License 2.0](LICENSES/Apache-2.0.txt).
+The original development by NineteenReincarnation and collaborative additions are covered by the [MIT license](LICENSE). The supporting Lean modules below are reproduced from [Goldbach Proofs](https://github.com/CGandGameEngineLearner/goldbach-proofs) under the [Apache License 2.0](LICENSES/Apache-2.0.txt):
 
-- Additive large sieve. [Upstream PR #3535](https://github.com/CGandGameEngineLearner/goldbach-proofs/pull/3535)
-- Multiplicative large sieve. [Upstream PR #4752](https://github.com/CGandGameEngineLearner/goldbach-proofs/pull/4752)
-- Unconditional minor-arc bound. [Upstream PR #3334](https://github.com/CGandGameEngineLearner/goldbach-proofs/pull/3334)
+- Additive large sieve (`Conjectures.Goldbach.AnalyticLargeSieve`, commit `81339917`). [Upstream PR #3535](https://github.com/CGandGameEngineLearner/goldbach-proofs/pull/3535)
+- Multiplicative large sieve (`Conjectures.Goldbach.MultiplicativeLargeSieve`, commit `81339917`). [Upstream PR #4752](https://github.com/CGandGameEngineLearner/goldbach-proofs/pull/4752)
+- Unconditional minor-arc bound (`Conjectures.Goldbach.UnconditionalMinorFiveSixths`, commit `81339917`). [Upstream PR #3334](https://github.com/CGandGameEngineLearner/goldbach-proofs/pull/3334)
+- Square-root band $N^{4/5+\varepsilon}$ bound (`Conjectures.Cuts.Task4251c7d2ab587801b0b6fa1b`, commit `8b8254f0` / PR #5009, reproduced at `5ec04b22`).
+- Short-divisor $d \le N^{1/6}$ bound (`Conjectures.Cuts.Task17c98b0d6f0fe45a4673b5ae`, commit `914f8511`, reproduced at `5ec04b22`).
+- Large-numerator count cut (`Conjectures.Cuts.Task62d5ff312e34770dc228a989`, commit `677d24ae`, reproduced at `5ec04b22`).
